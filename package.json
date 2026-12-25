@@ -1,0 +1,32 @@
+{
+  "name": "asd-kids-companion",
+  "version": "0.5.0",
+  "private": true,
+  "description": "Bạn Đồng Hành Nhí AI – Khu Vườn Tinh Tú: Sàng lọc ASD sơ bộ và hỗ trợ kỹ năng xã hội - cảm xúc cho trẻ 5 - 10 tuổi",
+  "scripts": {
+    "dev": "next dev --webpack",
+    "dev:turbo": "next dev --turbopack",
+    "build": "next build --webpack",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "gen:stories": "node scripts/generate-story-images.mjs",
+    "gen:stories:dry": "node scripts/generate-story-images.mjs --dry-run"
+  },
+  "dependencies": {
+    "@google/genai": "^1.0.0",
+    "@supabase/ssr": "^0.6.1",
+    "@supabase/supabase-js": "^2.49.1",
+    "lucide-react": "^1.0.0",
+    "next": "16.4.2",
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.1.0",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "tailwindcss": "^4.1.0",
+    "typescript": "^5.8.0"
+  }
+}

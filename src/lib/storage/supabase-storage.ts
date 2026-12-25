@@ -1,0 +1,637 @@
+import {
+  getSupabaseBrowserClient,
+  isSupabaseConfigured,
+} from "@/lib/supabase/client";
+import {
+  createUuid,
+  loadDemoState,
+  resetLocalDemoCache,
+  saveDemoState,
+  updateParentSettings,
+} from "@/lib/storage/demo-storage";
+import type {
+  AgeGroup,
+  AiReportRecord,
+  AnswerScore,
+  AuthUserSession,
+  ChildProfile,
+  DomainScoreDetail,
+  EmotionThermometerLevel,
+  GameSession,
+  GameSessionSummaryMetrics,
+  GameType,
+  InteractionEvent,
+  ParentInsightReportData,
+  ScreeningAssessment,
+  ScreeningDomainCode,
+  SensoryFlags,
+  SpecialInterest,
+  SupportTier,
+} from "@/types";
+
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function ensureValidUuid(existingId?: string): string {
+  if (existingId && UUID_REGEX.test(existingId)) {
+    return existingId;
+  }
+  return createUuid();
+}
+
+/**
+ * Việt hóa thân thiện các thông báo lỗi tiếng Anh từ Supabase Auth dành cho Chủ sản phẩm và Phụ huynh
+ */
+function translateSupabaseAuthError(rawMessage: string): string {
+  const msg = rawMessage.toLowerCase();
+  if (msg.includes("invalid login credentials")) {
+    return "Email hoặc mật khẩu chưa chính xác. Mời bạn kiểm tra lại nhé!";
+  }
+  if (msg.includes("email not confirmed")) {
+    return "Tài khoản này chưa xác nhận Email. Mời bạn mở hộp thư đến (hoặc thư mục Quảng cáo/Spam) và bấm vào liên kết xác nhận từ Supabase trước khi đăng nhập nhé!";
+  }
+  if (msg.includes("user already registered")) {
+    return "Địa chỉ Email này đã được đăng ký trước đó. Mời bạn chuyển sang trang Đăng nhập nhé!";
+  }
+  if (msg.includes("password should be at least")) {
+    return "Mật khẩu cần có tối thiểu 6 ký tự để đảm bảo an toàn.";
+  }
+  if (msg.includes("email rate limit exceeded") || msg.includes("over_email_send_rate_limit")) {
+    return "Hệ thống gửi email xác nhận đang tạm giới hạn số lượt trong ít phút. Bạn có thể đợi một lát hoặc tắt mục 'Confirm email' trong Supabase Authentication -> Providers -> Email để đăng ký vào ngay.";
+  }
+  return rawMessage;
+}
+
+export async function getCloudAuthSession(): Promise<AuthUserSession | null> {
+  const supabase = getSupabaseBrowserClient();
+  if (!supabase) return null;
+
+  try {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return null;
+
+    const { data: profileRow } = await supabase
+      .from("profiles")
+      .select("full_name, role, pin_code")
+      .eq("id", user.id)
+      .maybeSingle();
+
+    const fullName =
+      (profileRow?.full_name as string | undefined) ??
+      (user.user_metadata?.full_name as string | undefined) ??
+      "Phụ huynh Đồng hành";
+    const role =
+      profileRow?.role === "educator" || user.user_metadata?.role === "educator"
+        ? "educator"
+        : "parent";
+    const pinCode =
+      (profileRow?.pin_code as string | undefined) ??
+      (user.user_metadata?.pin_code as string | undefined) ??
+      "1234";
+
+    updateParentSettings({
+      fullName,
+      role,
+      pinCode,
+    });
+
+    return {
+      userId: user.id,
+      email: user.email ?? "",
+      fullName,
+      role,
+      pinCode,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function signUpParentCloud(params: {
+  email: string;
+  password: string;
+  fullName: string;
+  role: "parent" | "educator";
+  pinCode: string;
+}): Promise<{ ok: boolean; needsEmailConfirm?: boolean; error?: string }> {
+  const supabase = getSupabaseBrowserClient();
+  if (!supabase) {
+    return {
+      ok: false,
+      error:
+        "Chưa kết nối khóa Supabase trong tệp .env.local. Bạn vẫn có thể dùng đầy đủ tính năng ở Chế độ Dùng thử!",
+    };
+  }
+
+  const cleanPin = /^\d{4}$/.test(params.pinCode) ? params.pinCode : "1234";
+  const redirectUrl =
+    typeof window !== "undefined"
+      ? `${window.location.origin}/auth/callback`
+      : undefined;
+
+  const { data, error } = await supabase.auth.signUp({
+    email: params.email.trim(),
+    password: params.password,
+    options: {
+      emailRedirectTo: redirectUrl,
+      data: {
+        full_name: params.fullName.trim() || "Phụ huynh Đồng hành",
+        role: params.role,
+        pin_code: cleanPin,
+      },
+    },
+  });
+
+  if (error) {
+    return { ok: false, error: translateSupabaseAuthError(error.message) };
+  }
+
+  const needsEmailConfirm = Boolean(data.user && !data.session);
+  if (data.session) {
+    await pullCloudDataToLocalCache();
+  }
+
+  return { ok: true, needsEmailConfirm };
+}
+
+export async function signInParentCloud(params: {
+  email: string;
+  password: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const supabase = getSupabaseBrowserClient();
+  if (!supabase) {
+    return {
+      ok: false,
+      error:
+        "Chưa cấu hình NEXT_PUBLIC_SUPABASE_URL và NEXT_PUBLIC_SUPABASE_ANON_KEY trong .env.local.",
+    };
+  }
+
+  const { error } = await supabase.auth.signInWithPassword({
+    email: params.email.trim(),
+    password: params.password,
+  });
+
+  if (error) {
+    return { ok: false, error: translateSupabaseAuthError(error.message) };
+  }
+
+  await pullCloudDataToLocalCache();
+  return { ok: true };
+}
+
+export async function signOutParentCloud(): Promise<void> {
+  const supabase = getSupabaseBrowserClient();
+  if (supabase) {
+    await supabase.auth.signOut();
+  }
+  // Nếu bộ nhớ trình duyệt đang giữ dữ liệu của tài khoản đám mây, xóa sạch để bảo vệ quyền riêng tư gia đình
+  if (loadDemoState().cloudOwnerId) {
+    resetLocalDemoCache();
+  }
+}
+
+/**
+ * Tải toàn bộ hồ sơ bé, lịch sử sàng lọc, phiên chơi và sự kiện tương tác vi mô của phụ huynh đang đăng nhập.
+ * Nếu đây là tài khoản mới tinh trên Cloud nhưng phụ huynh vừa làm thử dữ liệu ở Demo Mode trên trình duyệt này,
+ * tự động đẩy dữ liệu Demo đó lên tài khoản mới để không mất công làm lại!
+ */
+export async function pullCloudDataToLocalCache(): Promise<{
+  synced: boolean;
+  childrenCount: number;
+}> {
+  const supabase = getSupabaseBrowserClient();
+  if (!supabase) return { synced: false, childrenCount: 0 };
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { synced: false, childrenCount: 0 };
+
+  let local = loadDemoState();
+
+  // Nếu trình duyệt còn lưu dữ liệu của một tài khoản đám mây KHÁC trước đó, xóa ngay lập tức
+  if (local.cloudOwnerId && local.cloudOwnerId !== user.id) {
+    resetLocalDemoCache();
+    local = loadDemoState();
+  }
+
+  const [childrenRes, assessmentsRes, sessionsRes, eventsRes, aiReportsRes] =
+    await Promise.all([
+      supabase
+        .from("children")
+        .select("*")
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("screening_assessments")
+        .select("*")
+        .order("completed_at", { ascending: false }),
+      supabase
+        .from("game_sessions")
+        .select("*")
+        .order("played_at", { ascending: false }),
+      supabase
+        .from("interaction_events")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(500),
+      supabase
+        .from("ai_reports")
+        .select("*")
+        .order("created_at", { ascending: false }),
+    ]);
+
+  if (childrenRes.error) {
+    return { synced: false, childrenCount: 0 };
+  }
+
+  const cloudChildren: ChildProfile[] = (childrenRes.data ?? []).map((row) => ({
+    id: String(row.id),
+    parentId: String(row.parent_id),
+    nickname: String(row.nickname),
+    birthYear: Number(row.birth_year),
+    ageGroup: (row.age_group as AgeGroup) ?? "7-8",
+    specialInterests: Array.isArray(row.special_interests)
+      ? (row.special_interests as SpecialInterest[])
+      : [],
+    sensoryFlags: (row.sensory_flags as SensoryFlags) ?? {
+      auditory: false,
+      tactile: false,
+      visual: false,
+      foodTexture: false,
+      crowdedSpaces: false,
+    },
+    lightStars: Number(row.light_stars ?? 5),
+    calmCornerVisits: Number(row.calm_corner_visits ?? 0),
+    unlockedRewards: Array.isArray(row.unlocked_rewards)
+      ? (row.unlocked_rewards as string[])
+      : [],
+    wateredFlowers: Number(row.watered_flowers ?? 0),
+    lastEmotionLevel:
+      (row.last_emotion_level as EmotionThermometerLevel | null) ?? undefined,
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at ?? row.created_at),
+  }));
+
+  const cloudAssessments: ScreeningAssessment[] = (
+    assessmentsRes.data ?? []
+  ).map((row) => {
+    const domainScores = (row.domain_scores ?? {}) as Record<
+      ScreeningDomainCode,
+      DomainScoreDetail
+    >;
+    const hasHighSingleDomain = Object.values(domainScores).some(
+      (d) => d?.needsFocusedSupport
+    );
+    return {
+      id: String(row.id),
+      childId: String(row.child_id),
+      parentId: String(row.parent_id),
+      answers: (row.answers ?? {}) as Record<number, AnswerScore>,
+      domainScores,
+      totalScore: Number(row.total_score ?? 0),
+      supportTier: (row.support_tier as SupportTier) ?? "emerald",
+      hasHighSingleDomain,
+      completedAt: String(row.completed_at),
+    };
+  });
+
+  const cloudSessions: GameSession[] = (sessionsRes.data ?? []).map((row) => {
+    const metricsObj = (row.summary_metrics ?? {}) as GameSessionSummaryMetrics;
+    const resolvedGameType =
+      metricsObj.activityKey ??
+      ((row.game_type as GameType) || "emotion_detective");
+    return {
+      id: String(row.id),
+      childId: String(row.child_id),
+      gameType: resolvedGameType,
+      durationSeconds: Number(row.duration_seconds ?? 0),
+      accuracyRate: Number(row.accuracy_rate ?? 0),
+      calmCornerVisits: Number(row.calm_corner_visits ?? 0),
+      starsEarned: Number(row.stars_earned ?? 0),
+      summaryMetrics: metricsObj,
+      playedAt: String(row.played_at),
+    };
+  });
+
+  const cloudEvents: InteractionEvent[] = (eventsRes.data ?? []).map((row) => ({
+    id: String(row.id),
+    sessionId: String(row.session_id),
+    childId: String(row.child_id),
+    stepIndex: Number(row.step_index ?? 0),
+    eventType: String(row.event_type ?? "interaction"),
+    responseTimeMs: Number(row.response_time_ms ?? 0),
+    isAppropriate: Boolean(row.is_appropriate),
+    isPostSwitchError: Boolean(row.is_post_switch_error),
+    metadata:
+      (row.metadata as Record<string, string | number | boolean> | null) ??
+      undefined,
+  }));
+
+  const cloudAiReports: AiReportRecord[] = (aiReportsRes.data ?? []).map(
+    (row) => ({
+      id: String(row.id),
+      childId: String(row.child_id),
+      assessmentId: String(row.assessment_id ?? ""),
+      parentId: String(row.parent_id),
+      reportJson: row.report_json as ParentInsightReportData,
+      modelVersion: String(row.model_version ?? "gemini-2.5-flash"),
+      source: String(row.model_version ?? "").includes("offline")
+        ? "offline_fallback"
+        : "gemini",
+      createdAt: String(row.created_at),
+    })
+  );
+
+  if (cloudChildren.length > 0) {
+    const preservedActiveId =
+      local.parentSettings.activeChildId &&
+      cloudChildren.some((c) => c.id === local.parentSettings.activeChildId)
+        ? local.parentSettings.activeChildId
+        : cloudChildren[0].id;
+
+    saveDemoState({
+      ...local,
+      cloudOwnerId: user.id,
+      children: cloudChildren,
+      assessments: cloudAssessments,
+      gameSessions: cloudSessions,
+      interactionEvents: cloudEvents,
+      aiReports: cloudAiReports,
+      parentSettings: {
+        ...local.parentSettings,
+        activeChildId: preservedActiveId,
+      },
+    });
+    return { synced: true, childrenCount: cloudChildren.length };
+  }
+
+  // Tài khoản Cloud mới chưa có dữ liệu, nhưng phụ huynh đã tạo hồ sơ ở chế độ Dùng thử -> Đồng bộ lên ngay!
+  if (!local.cloudOwnerId && local.children.length > 0) {
+    await pushLocalDataToSupabaseCloud();
+    return { synced: true, childrenCount: local.children.length };
+  }
+
+  // Tài khoản Cloud mới và máy chưa có dữ liệu
+  saveDemoState({
+    ...local,
+    cloudOwnerId: user.id,
+  });
+
+  return { synced: true, childrenCount: 0 };
+}
+
+/**
+ * Đẩy toàn bộ hồ sơ bé, bài sàng lọc, phiên chơi và hành vi vi mô (interaction_events) lên Supabase Cloud
+ */
+export async function pushLocalDataToSupabaseCloud(): Promise<{
+  ok: boolean;
+  message: string;
+}> {
+  if (!isSupabaseConfigured()) {
+    return {
+      ok: false,
+      message: "Chưa cấu hình biến môi trường Supabase trong .env.local.",
+    };
+  }
+  const supabase = getSupabaseBrowserClient();
+  if (!supabase) {
+    return { ok: false, message: "Không thể khởi tạo kết nối Supabase." };
+  }
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return {
+      ok: false,
+      message: "Vui lòng đăng nhập tài khoản Phụ huynh trước khi đồng bộ.",
+    };
+  }
+
+  const state = loadDemoState();
+
+  // 1. Đồng bộ bảng profiles (cập nhật cả họ tên, vai trò và mã PIN 4 số)
+  const cleanPin = /^\d{4}$/.test(state.parentSettings.pinCode)
+    ? state.parentSettings.pinCode
+    : "1234";
+
+  const { error: profileErr } = await supabase.from("profiles").upsert({
+    id: user.id,
+    full_name: state.parentSettings.fullName || "Phụ huynh Đồng hành",
+    role: state.parentSettings.role,
+    pin_code: cleanPin,
+  });
+
+  if (profileErr) {
+    return {
+      ok: false,
+      message: `Lỗi cập nhật tài khoản phụ huynh: ${profileErr.message}`,
+    };
+  }
+
+  // 2. Đồng bộ bảng children
+  const childIdMap = new Map<string, string>();
+  const updatedChildren: ChildProfile[] = [];
+
+  for (const child of state.children) {
+    const cloudChildId = ensureValidUuid(child.id);
+    childIdMap.set(child.id, cloudChildId);
+
+    const { error } = await supabase.from("children").upsert({
+      id: cloudChildId,
+      parent_id: user.id,
+      nickname: child.nickname,
+      birth_year: child.birthYear,
+      age_group: child.ageGroup,
+      special_interests: child.specialInterests,
+      sensory_flags: child.sensoryFlags,
+      light_stars: child.lightStars,
+      calm_corner_visits: child.calmCornerVisits,
+      unlocked_rewards: child.unlockedRewards ?? [],
+      watered_flowers: child.wateredFlowers ?? 0,
+      last_emotion_level: child.lastEmotionLevel ?? null,
+      updated_at: new Date().toISOString(),
+    });
+
+    if (error) {
+      return { ok: false, message: `Lỗi đồng bộ hồ sơ bé: ${error.message}` };
+    }
+
+    updatedChildren.push({
+      ...child,
+      id: cloudChildId,
+      parentId: user.id,
+    });
+  }
+
+  // 3. Đồng bộ bảng screening_assessments
+  const assessmentIdMap = new Map<string, string>();
+  const updatedAssessments: ScreeningAssessment[] = [];
+  for (const assess of state.assessments) {
+    const mappedChildId = childIdMap.get(assess.childId);
+    if (!mappedChildId) continue;
+
+    const cloudAssessId = ensureValidUuid(assess.id);
+    assessmentIdMap.set(assess.id, cloudAssessId);
+    const { error } = await supabase.from("screening_assessments").upsert({
+      id: cloudAssessId,
+      child_id: mappedChildId,
+      parent_id: user.id,
+      answers: assess.answers,
+      domain_scores: assess.domainScores,
+      total_score: assess.totalScore,
+      support_tier: assess.supportTier,
+      completed_at: assess.completedAt,
+    });
+
+    if (error) {
+      return {
+        ok: false,
+        message: `Lỗi đồng bộ bài sàng lọc: ${error.message}`,
+      };
+    }
+
+    updatedAssessments.push({
+      ...assess,
+      id: cloudAssessId,
+      childId: mappedChildId,
+      parentId: user.id,
+    });
+  }
+
+  // 4. Đồng bộ bảng game_sessions
+  const sessionIdMap = new Map<string, string>();
+  const updatedSessions: GameSession[] = [];
+  for (const sess of state.gameSessions) {
+    const mappedChildId = childIdMap.get(sess.childId);
+    if (!mappedChildId) continue;
+
+    const cloudSessId = ensureValidUuid(sess.id);
+    sessionIdMap.set(sess.id, cloudSessId);
+
+    // Ánh xạ tương thích ngược 100% với ràng buộc cột game_type trên Supabase Cloud hiện có,
+    // đồng thời lưu mã trò chơi chính xác trong summary_metrics.activityKey
+    const compatibleSqlGameType: "emotion_detective" | "social_story" | "rule_switch" =
+      sess.gameType === "emotion_detective" || sess.gameType === "meaning_prism"
+        ? "emotion_detective"
+        : sess.gameType === "social_story" || sess.gameType === "chat_ball"
+          ? "social_story"
+          : "rule_switch";
+
+    const enrichedMetrics: GameSessionSummaryMetrics = {
+      ...sess.summaryMetrics,
+      activityKey: sess.gameType,
+    };
+
+    const { error } = await supabase.from("game_sessions").upsert({
+      id: cloudSessId,
+      child_id: mappedChildId,
+      game_type: compatibleSqlGameType,
+      duration_seconds: sess.durationSeconds,
+      accuracy_rate: sess.accuracyRate,
+      calm_corner_visits: sess.calmCornerVisits,
+      stars_earned: sess.starsEarned,
+      summary_metrics: enrichedMetrics,
+      played_at: sess.playedAt,
+    });
+
+    if (!error) {
+      updatedSessions.push({
+        ...sess,
+        id: cloudSessId,
+        childId: mappedChildId,
+      });
+    }
+  }
+
+  // 5. Đồng bộ bảng interaction_events (Bảng số 6: Hành vi vi mô từng lượt chạm)
+  const updatedEvents: InteractionEvent[] = [];
+  const eventRowsToUpsert: Array<Record<string, unknown>> = [];
+
+  for (const evt of state.interactionEvents) {
+    const mappedSessionId = sessionIdMap.get(evt.sessionId);
+    const mappedChildId = childIdMap.get(evt.childId);
+    if (!mappedSessionId || !mappedChildId) continue;
+
+    const cloudEvtId = ensureValidUuid(evt.id);
+    eventRowsToUpsert.push({
+      id: cloudEvtId,
+      session_id: mappedSessionId,
+      child_id: mappedChildId,
+      step_index: evt.stepIndex,
+      event_type: evt.eventType,
+      response_time_ms: evt.responseTimeMs,
+      is_appropriate: evt.isAppropriate,
+      is_post_switch_error: Boolean(evt.isPostSwitchError),
+      metadata: evt.metadata ?? {},
+    });
+
+    updatedEvents.push({
+      ...evt,
+      id: cloudEvtId,
+      sessionId: mappedSessionId,
+      childId: mappedChildId,
+    });
+  }
+
+  if (eventRowsToUpsert.length > 0) {
+    await supabase.from("interaction_events").upsert(eventRowsToUpsert);
+  }
+
+  // 6. Đồng bộ bảng ai_reports (Bảng số 7: Báo cáo phân tích đa chiều từ Gemini AI)
+  const updatedAiReports: AiReportRecord[] = [];
+  for (const rep of state.aiReports) {
+    const mappedChildId = childIdMap.get(rep.childId);
+    if (!mappedChildId) continue;
+
+    const cloudRepId = ensureValidUuid(rep.id);
+    const mappedAssessId = assessmentIdMap.get(rep.assessmentId) ?? null;
+
+    const { error } = await supabase.from("ai_reports").upsert({
+      id: cloudRepId,
+      child_id: mappedChildId,
+      assessment_id: mappedAssessId,
+      parent_id: user.id,
+      report_json: rep.reportJson,
+      model_version: rep.modelVersion,
+      created_at: rep.createdAt,
+    });
+
+    if (!error) {
+      updatedAiReports.push({
+        ...rep,
+        id: cloudRepId,
+        childId: mappedChildId,
+        assessmentId: mappedAssessId ?? rep.assessmentId,
+        parentId: user.id,
+      });
+    }
+  }
+
+  saveDemoState({
+    ...state,
+    cloudOwnerId: user.id,
+    children: updatedChildren,
+    assessments: updatedAssessments,
+    gameSessions: updatedSessions,
+    interactionEvents: updatedEvents,
+    aiReports: updatedAiReports,
+    parentSettings: {
+      ...state.parentSettings,
+      pinCode: cleanPin,
+      activeChildId:
+        (state.parentSettings.activeChildId &&
+          childIdMap.get(state.parentSettings.activeChildId)) ??
+        updatedChildren[0]?.id ??
+        null,
+    },
+  });
+
+  return {
+    ok: true,
+    message: `Đã đồng bộ an toàn ${updatedChildren.length} hồ sơ bé, ${updatedAssessments.length} bài sàng lọc và ${updatedSessions.length} phiên chơi lên Supabase Cloud!`,
+  };
+}

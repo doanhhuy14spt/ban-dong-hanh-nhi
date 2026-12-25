@@ -1,0 +1,183 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import {
+  Gauge,
+  Music,
+  Play,
+  Sparkles,
+  Volume2,
+  VolumeX,
+  Wind,
+} from "lucide-react";
+import { playGentleSuccessNote } from "@/lib/speech/sound-effects";
+import { speakVietnamese, stopVietnameseSpeech } from "@/lib/speech/tts";
+import {
+  STORAGE_CHANGE_EVENT,
+  getSensoryPreferences,
+  updateSensoryPreferences,
+} from "@/lib/storage";
+import type { SensoryPreferences } from "@/types";
+
+export function SensoryToolbar() {
+  const [prefs, setPrefs] = useState<SensoryPreferences>({
+    autoRead: true,
+    reducedMotion: false,
+    calmChimeEnabled: false,
+    soundEffectsEnabled: true,
+    voiceGuidedBreathing: true,
+    speechRateMode: "normal",
+  });
+  const [mounted, setMounted] = useState(false);
+  const [testingVoice, setTestingVoice] = useState(false);
+
+  useEffect(() => {
+    const sync = () => {
+      const loaded = getSensoryPreferences();
+      setPrefs(loaded);
+      document.documentElement.classList.toggle(
+        "reduce-motion",
+        loaded.reducedMotion
+      );
+    };
+
+    sync();
+    setMounted(true);
+    window.addEventListener(STORAGE_CHANGE_EVENT, sync);
+    return () => window.removeEventListener(STORAGE_CHANGE_EVENT, sync);
+  }, []);
+
+  const handleToggleAutoRead = () => {
+    const next = updateSensoryPreferences({ autoRead: !prefs.autoRead });
+    setPrefs(next);
+    if (!next.autoRead) {
+      stopVietnameseSpeech();
+    }
+  };
+
+  const handleToggleSpeechRate = () => {
+    const nextMode = prefs.speechRateMode === "slow" ? "normal" : "slow";
+    const next = updateSensoryPreferences({ speechRateMode: nextMode });
+    setPrefs(next);
+  };
+
+  const handleToggleSoundEffects = () => {
+    const nextVal = !prefs.soundEffectsEnabled;
+    const next = updateSensoryPreferences({ soundEffectsEnabled: nextVal });
+    setPrefs(next);
+    if (nextVal) {
+      playGentleSuccessNote();
+    }
+  };
+
+  const handleToggleReducedMotion = () => {
+    const next = updateSensoryPreferences({
+      reducedMotion: !prefs.reducedMotion,
+    });
+    setPrefs(next);
+    document.documentElement.classList.toggle(
+      "reduce-motion",
+      next.reducedMotion
+    );
+  };
+
+  const handleTestVietnameseVoice = () => {
+    setTestingVoice(true);
+    speakVietnamese(
+      "Xin chào bé thân yêu! Chào mừng bé đến với Khu Vườn Tinh Tú bình yên và ấm áp!",
+      {
+        force: true,
+        onEnd: () => setTestingVoice(false),
+      }
+    );
+  };
+
+  if (!mounted) {
+    return (
+      <div className="flex flex-wrap items-center gap-2.5" aria-hidden="true">
+        <div className="h-12 w-36 rounded-2xl bg-white/70" />
+        <div className="h-12 w-36 rounded-2xl bg-white/70" />
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="flex flex-wrap items-center gap-1.5"
+      role="group"
+      aria-label="Thanh điều chỉnh giác quan và giọng đọc tiếng Việt cho bé"
+    >
+      <button
+        type="button"
+        onClick={handleToggleAutoRead}
+        aria-pressed={prefs.autoRead}
+        className={`inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition-colors ${
+          prefs.autoRead
+            ? "border-sky-300 bg-sky-50/90 text-sky-800"
+            : "border-slate-200 bg-white/80 text-slate-500"
+        }`}
+      >
+        {prefs.autoRead ? (
+          <Volume2 className="h-3.5 w-3.5 shrink-0 text-kid-primary" />
+        ) : (
+          <VolumeX className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+        )}
+        <span>{prefs.autoRead ? "Tự đọc: Bật" : "Tự đọc: Tắt"}</span>
+      </button>
+
+      <button
+        type="button"
+        onClick={handleToggleSpeechRate}
+        className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-slate-200 bg-white/85 px-3 py-1.5 text-xs font-bold text-slate-600 transition-colors hover:border-sky-300"
+        title="Đổi tốc độ đọc giọng tiếng Việt"
+      >
+        <Gauge className="h-3.5 w-3.5 shrink-0 text-kid-primary" />
+        <span>
+          {prefs.speechRateMode === "slow" ? "Đọc chậm" : "Đọc vừa"}
+        </span>
+      </button>
+
+      <button
+        type="button"
+        onClick={handleTestVietnameseVoice}
+        disabled={testingVoice}
+        className="hidden min-h-10 items-center gap-1.5 rounded-full border border-teal-200 bg-teal-50/80 px-3 py-1.5 text-xs font-bold text-teal-800 transition-colors hover:bg-teal-100/80 sm:inline-flex"
+      >
+        <Play className="h-3.5 w-3.5 shrink-0" />
+        <span>{testingVoice ? "Đang đọc..." : "Thử giọng"}</span>
+      </button>
+
+      <button
+        type="button"
+        onClick={handleToggleSoundEffects}
+        aria-pressed={prefs.soundEffectsEnabled}
+        className={`inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition-colors ${
+          prefs.soundEffectsEnabled
+            ? "border-amber-200 bg-amber-50/90 text-amber-800"
+            : "border-slate-200 bg-white/80 text-slate-500"
+        }`}
+      >
+        <Music className="h-3.5 w-3.5 shrink-0" />
+        <span>{prefs.soundEffectsEnabled ? "Âm êm" : "Tắt âm"}</span>
+      </button>
+
+      <button
+        type="button"
+        onClick={handleToggleReducedMotion}
+        aria-pressed={prefs.reducedMotion}
+        className={`inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition-colors ${
+          prefs.reducedMotion
+            ? "border-teal-300 bg-teal-50 text-teal-800"
+            : "border-slate-200 bg-white/80 text-slate-500"
+        }`}
+      >
+        {prefs.reducedMotion ? (
+          <Wind className="h-3.5 w-3.5 shrink-0 text-calm-teal" />
+        ) : (
+          <Sparkles className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+        )}
+        <span>{prefs.reducedMotion ? "Dịu tĩnh" : "Chuyển động êm"}</span>
+      </button>
+    </div>
+  );
+}

@@ -1,0 +1,411 @@
+{
+  "styleAnchor": "3D-shaded children's educational storybook comic illustration in the style of Lingokids and KidsUP, soft clay-like 3D volumes, warm sunny pastel color palette, expressive oversized cartoon eyes and clear eyebrows, smooth tactile lighting, sensory-friendly rounded shapes, 16:9 widescreen, no text or speech bubbles in the artwork.",
+  "characterAnchor": "Detective Puppy (chubby brown-and-white floppy-eared puppy wearing a light brown detective cap and red collar with golden badge, holding a blue-rimmed magnifying glass); Boy (6-year-old Vietnamese boy with short brown hair, light-colored cap, yellow t-shirt, and blue shorts); Girl (6-year-old Vietnamese girl with two brown braided pigtails with pink hairclips, pink shirt under blue denim overalls).",
+  "scenes": [
+    {
+      "id": "emotion-01-sad-bear",
+      "order": 1,
+      "title": "Gấu Nhỏ làm rơi kem dâu",
+      "targetEmotion": "Buồn bã",
+      "themeColor": "sky",
+      "assets": {
+        "beforeImage": "/images/stories/emotion/scene-01-sad-before.jpg",
+        "afterImage": "/images/stories/emotion/scene-01-sad-after.jpg",
+        "beforePrompt": "In a sunny park, a cute chubby brown teddy bear wearing a yellow scarf sits sadly on a wooden bench, drooping eyebrows, big teary eyes, downturned trembling mouth, looking at a pink strawberry ice cream cone melted on the ground. Nearby, the boy, girl, and detective puppy look gently concerned holding a magnifying glass. Clear close-medium framing on the bear's face.",
+        "afterPrompt": "Same sunny park wooden bench. The brown teddy bear in a yellow scarf is now beaming with a big warm smile, rosy cheeks, happily holding a fresh strawberry ice cream cone shared by the boy and girl. The detective puppy jumps joyfully beside them. Floating pastel hearts and golden sparkles in the air."
+      },
+      "voiceover": {
+        "introText": "Ôi không! Bạn Gấu Nhỏ vừa làm rơi cây kem dâu xuống đất rồi. Bé hãy cầm kính lúp soi ánh mắt và khuôn miệng của Gấu xem bạn ấy đang cảm thấy thế nào nhé!",
+        "characterThankYou": "Cảm ơn cậu nhiều lắm! Có cậu ở bên tớ hết buồn ngay rồi!",
+        "characterPitch": 0.95
+      },
+      "hotspots": [
+        {
+          "id": "sad-eyes",
+          "label": "Ánh mắt & Lông mày",
+          "xPercent": 24,
+          "yPercent": 46,
+          "clueText": "Đôi mắt bạn Gấu rơm rớm nước, lông mày xịu xuống."
+        },
+        {
+          "id": "sad-mouth",
+          "label": "Khuôn miệng",
+          "xPercent": 24,
+          "yPercent": 56,
+          "clueText": "Khóe miệng bạn ấy cong xuống, mếu máo."
+        }
+      ],
+      "emotionChoices": [
+        {
+          "id": "sad",
+          "label": "Buồn bã",
+          "emoji": "😢",
+          "isCorrect": true,
+          "showInPreschool": true
+        },
+        {
+          "id": "happy",
+          "label": "Vui vẻ",
+          "emoji": "😊",
+          "isCorrect": false,
+          "gentleHint": "Ưm, mình thử nhìn kỹ đôi mắt rơm rớm và cái miệng mếu của bạn Gấu thêm chút nữa nhé!",
+          "showInPreschool": true
+        },
+        {
+          "id": "angry",
+          "label": "Tức giận",
+          "emoji": "😠",
+          "isCorrect": false,
+          "gentleHint": "Bạn Gấu không nhíu mày giận dữ đâu, bạn đang rơm rớm nước mắt vì tiếc cây kem đấy!",
+          "showInPreschool": false
+        }
+      ],
+      "warmActions": [
+        {
+          "id": "hug-share-icecream",
+          "label": "Ôm bạn Gấu và chia sẻ cây kem mới",
+          "emoji": "🍦",
+          "isWarm": true
+        },
+        {
+          "id": "laugh-at-bear",
+          "label": "Cười trêu bạn làm rơi kem",
+          "emoji": "😜",
+          "isWarm": false,
+          "gentleHint": "Nếu bị trêu, bạn Gấu sẽ còn buồn hơn đấy. Mình chọn cách ấm áp hơn nhé!"
+        },
+        {
+          "id": "walk-away",
+          "label": "Quay đi chỗ khác không hỏi thăm",
+          "emoji": "🚶",
+          "isWarm": false,
+          "gentleHint": "Bạn Gấu đang rất cần một người bạn ở bên an ủi đấy!"
+        }
+      ]
+    },
+    {
+      "id": "emotion-02-angry-dino",
+      "order": 2,
+      "title": "Khủng Long Xanh bị đổ tháp gỗ",
+      "targetEmotion": "Tức giận",
+      "themeColor": "coral",
+      "assets": {
+        "beforeImage": "/images/stories/emotion/scene-02-angry-before.jpg",
+        "afterImage": "/images/stories/emotion/scene-02-angry-after.jpg",
+        "beforePrompt": "In a bright sunlit playroom, a cute friendly baby green dinosaur sits on a colorful rug next to a collapsed tower of wooden blocks. The dinosaur looks frustrated and angry: furrowed V-shaped eyebrows, puffed red cheeks, tightly pressed frowning mouth, tiny fists clenched. The detective puppy and kids observe gently nearby.",
+        "afterPrompt": "Same bright playroom. The baby green dinosaur is calm and smiling brightly, taking a deep gentle breath with soft swirling pastel wind lines, while happily stacking a brand new wooden block tower together with the boy, girl, and detective puppy."
+      },
+      "voiceover": {
+        "introText": "Ối chà! Tháp gỗ cao ơi là cao của bạn Khủng Long Xanh vừa bị đổ mất rồi. Bé soi kính lúp xem bạn ấy đang có cảm xúc gì nào?",
+        "characterThankYou": "Phù... Hít thở sâu dễ chịu quá! Cùng nhau xếp tháp mới vui hơn nhiều!",
+        "characterPitch": 1.0
+      },
+      "hotspots": [
+        {
+          "id": "angry-eyebrows",
+          "label": "Lông mày & Đôi má",
+          "xPercent": 31,
+          "yPercent": 38,
+          "clueText": "Lông mày bạn Khủng Long nhíu chặt lại, má phồng đỏ lên."
+        },
+        {
+          "id": "angry-mouth-fists",
+          "label": "Miệng & Đôi tay",
+          "xPercent": 31,
+          "yPercent": 48,
+          "clueText": "Miệng bạn ấy mím chặt, hai tay nắm lại vì bực bội."
+        }
+      ],
+      "emotionChoices": [
+        {
+          "id": "angry",
+          "label": "Tức giận",
+          "emoji": "😠",
+          "isCorrect": true,
+          "showInPreschool": true
+        },
+        {
+          "id": "surprised",
+          "label": "Ngạc nhiên",
+          "emoji": "😮",
+          "isCorrect": false,
+          "gentleHint": "Nhìn đôi lông mày nhíu chặt và hai bàn tay nắm lại kìa, bạn Khủng Long đang bực bội đấy!",
+          "showInPreschool": true
+        },
+        {
+          "id": "sleepy",
+          "label": "Buồn ngủ",
+          "emoji": "😴",
+          "isCorrect": false,
+          "gentleHint": "Bạn Khủng Long không buồn ngủ đâu, hai má bạn ấy đang phồng lên vì tháp gỗ bị đổ đấy!",
+          "showInPreschool": false
+        }
+      ],
+      "warmActions": [
+        {
+          "id": "breathe-and-rebuild",
+          "label": "Cùng hít thở sâu và xếp lại tháp gỗ",
+          "emoji": "🌬️",
+          "isWarm": true
+        },
+        {
+          "id": "kick-blocks",
+          "label": "Đá tung các khối gỗ ra xa hơn",
+          "emoji": "🦵",
+          "isWarm": false,
+          "gentleHint": "Ném hay đá đồ chơi dễ làm mọi người giật mình. Mình cùng hít thở êm với bạn nhé!"
+        },
+        {
+          "id": "shout-loud",
+          "label": "Hét thật to làm bạn bực thêm",
+          "emoji": "📢",
+          "isWarm": false,
+          "gentleHint": "Âm thanh lớn sẽ khiến bạn Khủng Long khó bình tĩnh lại hơn đấy!"
+        }
+      ]
+    },
+    {
+      "id": "emotion-03-scared-bunny",
+      "order": 3,
+      "title": "Bạn Thỏ Trắng nghe tiếng sấm",
+      "targetEmotion": "Lo lắng / Sợ hãi",
+      "themeColor": "lavender",
+      "assets": {
+        "beforeImage": "/images/stories/emotion/scene-03-scared-before.jpg",
+        "afterImage": "/images/stories/emotion/scene-03-scared-after.jpg",
+        "beforePrompt": "Inside a cozy pastel reading corner by a window showing rain clouds outside, a cute fluffy white bunny hugs a plush pillow tightly to its chest. The bunny looks worried and scared: wide trembling eyes, raised curved eyebrows, small open worried mouth, long ears tucked slightly down. The boy, girl, and detective puppy approach softly.",
+        "afterPrompt": "Same cozy reading corner, now lit with warm golden lamp light. The white bunny looks relaxed and comforted, wearing cute soft pastel earmuffs and smiling happily while reading a picture book with the boy, girl, and detective puppy."
+      },
+      "voiceover": {
+        "introText": "Ầm! Ngoài trời vừa có tiếng sấm to quá. Bạn Thỏ Trắng đang ôm chặt gối kìa. Bé cầm kính lúp soi xem bạn Thỏ cảm thấy sao nhé!",
+        "characterThankYou": "Có chiếc chụp tai êm và các bạn ngồi cạnh, tớ thấy an tâm hẳn rồi!",
+        "characterPitch": 1.18
+      },
+      "hotspots": [
+        {
+          "id": "scared-eyes-ears",
+          "label": "Đôi mắt & Đôi tai",
+          "xPercent": 33,
+          "yPercent": 58,
+          "clueText": "Đôi mắt bạn Thỏ mở to lo lắng, hai tai cụp nhẹ xuống."
+        },
+        {
+          "id": "scared-pillow",
+          "label": "Vòng tay ôm gối",
+          "xPercent": 35,
+          "yPercent": 69,
+          "clueText": "Bạn ấy ôm chặt chiếc gối vào lòng vì giật mình."
+        }
+      ],
+      "emotionChoices": [
+        {
+          "id": "scared",
+          "label": "Lo lắng / Sợ hãi",
+          "emoji": "😨",
+          "isCorrect": true,
+          "showInPreschool": true
+        },
+        {
+          "id": "happy",
+          "label": "Vui vẻ",
+          "emoji": "😊",
+          "isCorrect": false,
+          "gentleHint": "Bạn Thỏ đang cụp tai ôm chặt gối vì tiếng sấm đấy, mình soi kỹ lại đôi mắt bạn nhé!",
+          "showInPreschool": true
+        },
+        {
+          "id": "proud",
+          "label": "Tự hào",
+          "emoji": "🌟",
+          "isCorrect": false,
+          "gentleHint": "Khi nghe tiếng động bất ngờ thật to, bạn Thỏ đang thấy hồi hộp và giật mình đấy!",
+          "showInPreschool": false
+        }
+      ],
+      "warmActions": [
+        {
+          "id": "give-earmuffs-read",
+          "label": "Đưa chụp tai êm ái và ngồi đọc sách cùng bạn",
+          "emoji": "🎧",
+          "isWarm": true
+        },
+        {
+          "id": "clap-loudly",
+          "label": "Vỗ tay thật to hù dọa bạn thêm",
+          "emoji": "👏",
+          "isWarm": false,
+          "gentleHint": "Bạn Thỏ đang nhạy cảm với tiếng ồn, mình giữ không gian yên tĩnh ấm áp cho bạn nhé!"
+        },
+        {
+          "id": "turn-off-lights",
+          "label": "Tắt hết đèn làm phòng tối om",
+          "emoji": "🌑",
+          "isWarm": false,
+          "gentleHint": "Ánh đèn vàng ấm dịu sẽ giúp bạn Thỏ thấy an toàn hơn nhiều đấy!"
+        }
+      ]
+    },
+    {
+      "id": "emotion-04-happy-kitten",
+      "order": 4,
+      "title": "Mèo Cam vẽ tranh cầu vồng",
+      "targetEmotion": "Vui vẻ / Tự hào",
+      "themeColor": "emerald",
+      "assets": {
+        "beforeImage": "/images/stories/emotion/scene-04-happy-before.jpg",
+        "afterImage": "/images/stories/emotion/scene-04-happy-after.jpg",
+        "beforePrompt": "In a sunny meadow next to a wooden easel holding a colorful rainbow painting, a cute fluffy orange kitten holds a paintbrush up proudly. The kitten has sparkling curved happy eyes, raised relaxed eyebrows, rosy cheeks, and a wide cheerful smile. The boy, girl, and detective puppy admire the painting.",
+        "afterPrompt": "Same sunny meadow. The orange kitten is clapping paws happily as the boy, girl, and detective puppy give a big warm thumbs-up and stick a shiny golden star sticker onto the easel frame. Colorful confetti and stars float gently."
+      },
+      "voiceover": {
+        "introText": "Oa! Bạn Mèo Cam vừa tự tay vẽ xong bức tranh cầu vồng rực rỡ lắm. Bé soi kính lúp xem nét mặt bạn Mèo đang thể hiện cảm xúc gì nhé!",
+        "characterThankYou": "Meo meo! Cảm ơn lời khen của cậu, tớ vui quá đi thôi!",
+        "characterPitch": 1.15
+      },
+      "hotspots": [
+        {
+          "id": "happy-eyes",
+          "label": "Đôi mắt lấp lánh",
+          "xPercent": 20,
+          "yPercent": 54,
+          "clueText": "Đôi mắt bạn Mèo cong tròn lấp lánh như hai vầng trăng khuyết."
+        },
+        {
+          "id": "happy-smile",
+          "label": "Nụ cười & Đôi má",
+          "xPercent": 20,
+          "yPercent": 63,
+          "clueText": "Nụ cười thật tươi, hai má ửng hồng đầy tự hào."
+        }
+      ],
+      "emotionChoices": [
+        {
+          "id": "happy",
+          "label": "Vui vẻ / Tự hào",
+          "emoji": "😊",
+          "isCorrect": true,
+          "showInPreschool": true
+        },
+        {
+          "id": "sad",
+          "label": "Buồn bã",
+          "emoji": "😢",
+          "isCorrect": false,
+          "gentleHint": "Đôi mắt bạn Mèo đang cong tít lên và miệng cười rạng rỡ lắm, không hề buồn đâu!",
+          "showInPreschool": true
+        },
+        {
+          "id": "scared",
+          "label": "Lo lắng",
+          "emoji": "😨",
+          "isCorrect": false,
+          "gentleHint": "Bạn Mèo vừa vẽ xong bức tranh cầu vồng rất đẹp nên bạn ấy đang hân hoan lắm đấy!",
+          "showInPreschool": false
+        }
+      ],
+      "warmActions": [
+        {
+          "id": "clap-praise-star",
+          "label": "Vỗ tay khen tranh đẹp và tặng ngôi sao vàng",
+          "emoji": "🌟",
+          "isWarm": true
+        },
+        {
+          "id": "draw-scribble",
+          "label": "Vẽ nguệch ngoạc đè lên tranh của bạn",
+          "emoji": "🖍️",
+          "isWarm": false,
+          "gentleHint": "Bức tranh là công sức của bạn Mèo, mình giữ gìn và khen ngợi bạn nhé!"
+        },
+        {
+          "id": "ignore-painting",
+          "label": "Quay lưng không thèm nhìn bức tranh",
+          "emoji": "🙈",
+          "isWarm": false,
+          "gentleHint": "Khi bạn chia sẻ niềm vui, một lời khen chân thành sẽ làm tình bạn thêm gắn bó!"
+        }
+      ]
+    },
+    {
+      "id": "emotion-05-surprised-puppy",
+      "order": 5,
+      "title": "Chú Cún mở hộp quà bí mật",
+      "targetEmotion": "Ngạc nhiên",
+      "themeColor": "amber",
+      "assets": {
+        "beforeImage": "/images/stories/emotion/scene-05-surprised-before.jpg",
+        "afterImage": "/images/stories/emotion/scene-05-surprised-after.jpg",
+        "beforePrompt": "At a cheerful garden picnic table with pastel bunting flags, the brown-and-white detective puppy just opened a polka-dot gift box as colorful star balloons pop out. The puppy looks delightfully surprised: very high raised eyebrows, wide round sparkling eyes, small round 'O'-shaped open mouth, paws lifted in amazement. The boy and girl peek happily beside the table.",
+        "afterPrompt": "Same garden picnic table. The detective puppy, the boy, and the girl are laughing together in a warm group hug next to the birthday cupcake and star balloons, surrounded by bright pastel sparkles."
+      },
+      "voiceover": {
+        "introText": "Bất ngờ chưa! Các bạn vừa bí mật tặng chú Cún một hộp quà to đùng. Bé soi kính lúp xem khuôn mặt chú Cún lúc mở quà đang cảm thấy thế nào nhé!",
+        "characterThankYou": "Gâu gâu! Đúng là món quà bất ngờ tuyệt nhất luôn!",
+        "characterPitch": 1.08
+      },
+      "hotspots": [
+        {
+          "id": "surprised-eyebrows",
+          "label": "Lông mày & Đôi mắt",
+          "xPercent": 53,
+          "yPercent": 44,
+          "clueText": "Lông mày chú Cún nhướng tít lên cao, mắt mở tròn xoe."
+        },
+        {
+          "id": "surprised-mouth",
+          "label": "Khuôn miệng chữ O",
+          "xPercent": 53,
+          "yPercent": 54,
+          "clueText": "Miệng chú Cún há tròn chữ O đầy bất ngờ."
+        }
+      ],
+      "emotionChoices": [
+        {
+          "id": "surprised",
+          "label": "Ngạc nhiên",
+          "emoji": "😮",
+          "isCorrect": true,
+          "showInPreschool": true
+        },
+        {
+          "id": "angry",
+          "label": "Tức giận",
+          "emoji": "😠",
+          "isCorrect": false,
+          "gentleHint": "Nhìn lông mày nhướng cao và miệng chữ O thích thú của chú Cún kìa, chú ấy không giận đâu!",
+          "showInPreschool": true
+        },
+        {
+          "id": "sad",
+          "label": "Buồn bã",
+          "emoji": "😢",
+          "isCorrect": false,
+          "gentleHint": "Nhận được món quà bí mật lung linh làm chú Cún bất ngờ thích thú lắm đấy!",
+          "showInPreschool": false
+        }
+      ],
+      "warmActions": [
+        {
+          "id": "cheer-and-hug",
+          "label": "Cùng hô Chúc mừng và ôm chú Cún thật chặt",
+          "emoji": "🎉",
+          "isWarm": true
+        },
+        {
+          "id": "take-gift-back",
+          "label": "Giật lại hộp quà không cho chú Cún xem",
+          "emoji": "✋",
+          "isWarm": false,
+          "gentleHint": "Đã tặng quà bí mật thì mình cùng mở chung và chúc mừng bạn nhé!"
+        },
+        {
+          "id": "pop-balloon-scare",
+          "label": "Làm nổ bóng bay thật to cho chú Cún giật mình",
+          "emoji": "💥",
+          "isWarm": false,
+          "gentleHint": "Tiếng nổ to sẽ làm mọi người giật mình. Mình cùng vỗ tay chúc mừng êm ái nhé!"
+        }
+      ]
+    }
+  ]
+}

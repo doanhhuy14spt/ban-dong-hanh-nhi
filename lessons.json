@@ -1,0 +1,68 @@
+{
+  "stylePreset": "3d_pixar_lingokids_sensory_friendly",
+  "aspectRatio": "16:9",
+  "characterBible": {
+    "Bé Minh": "a cheerful 7-year-old Vietnamese boy with neat short dark-brown hair, big warm expressive eyes, wearing a soft sunny-yellow t-shirt and light denim shorts",
+    "Bạn Lan": "a kind 7-year-old Vietnamese girl with two braided pigtails and a cute pink hairclip, wearing a pastel mint-blue overall dress over a white tee",
+    "Bạn Nam": "a friendly 7-year-old Vietnamese boy with a sky-blue cap and teal hoodie jacket, warm welcoming smile",
+    "Cô Thảo": "a gentle Vietnamese primary school teacher in her late 20s wearing a soft pastel sky-blue traditional Ao Dai, warm reassuring smile",
+    "Bạn Cún Thám Tử": "an adorable chubby brown-and-white floppy-eared puppy mascot wearing a small beige plaid detective cap",
+    "Khủng Long Lá Xanh": "a cute friendly baby green toy-like dinosaur companion with rounded proportions and rosy cheeks"
+  },
+  "lessons": [
+    {
+      "id": "story-1-recess-join-s1",
+      "fileName": "story-1-xin-choi-chung-canh-1.jpg",
+      "lessonTitle": "Xin Nhập Cuộc Chơi Giờ Ra Chơi - Cảnh 1",
+      "characters": ["Bé Minh", "Bạn Lan", "Bạn Nam", "Bạn Cún Thám Tử"],
+      "setting": "a sunny, peaceful Vietnamese primary school courtyard shaded by green banyan trees and pastel flowers",
+      "situation": "Bạn Lan and Bạn Nam are happily sitting on a clean play mat building a colorful wooden block castle together, while Bé Minh approaches gently with a shy hopeful smile wanting to join the game, with Bạn Cún Thám Tử sitting supportively beside him",
+      "emotionCue": "curious, hopeful, and warm welcoming facial expressions"
+    },
+    {
+      "id": "story-1-recess-join-s2",
+      "fileName": "story-1-xin-choi-chung-canh-2.jpg",
+      "lessonTitle": "Xin Nhập Cuộc Chơi Giờ Ra Chơi - Cảnh 2",
+      "characters": ["Bé Minh", "Bạn Nam"],
+      "setting": "a bright Vietnamese schoolyard play corner with wooden toy blocks",
+      "situation": "Bạn Nam looks up with a friendly smile holding a wooden roof block to place on top of the toy house, gesturing kindly for Bé Minh to wait just one moment for his turn, while Bé Minh nods patiently sitting nearby",
+      "emotionCue": "patient, calm, and cooperative smiles"
+    },
+    {
+      "id": "story-2-share-dinosaur-s1",
+      "fileName": "story-2-chia-se-khung-long-canh-1.jpg",
+      "lessonTitle": "Chia Sẻ Đồ Chơi Khủng Long - Cảnh 1",
+      "characters": ["Bé Minh", "Bạn Lan", "Khủng Long Lá Xanh"],
+      "setting": "a cozy, tidy Vietnamese primary classroom reading and toy corner with soft warm sunlight through the window",
+      "situation": "Bé Minh and Bạn Lan sit across a low wooden table taking turns playing happily with Khủng Long Lá Xanh on a miniature paper park map",
+      "emotionCue": "joyful sharing, gentle eye contact, warm friendship"
+    },
+    {
+      "id": "story-3-calm-loud-bell-s1",
+      "fileName": "story-3-binh-tinh-khi-nghe-tieng-on.jpg",
+      "lessonTitle": "Giữ Bình Tĩnh Khi Sân Trường Ồn Ào",
+      "characters": ["Bé Minh", "Cô Thảo", "Bạn Cún Thám Tử"],
+      "setting": "a quiet pastel-mint garden bench corner next to a Vietnamese primary school hallway",
+      "situation": "Cô Thảo kneels down at eye level guiding Bé Minh to practice slow calm breathing as if smelling a lotus flower, while Bạn Cún Thám Tử sits peacefully beside them",
+      "emotionCue": "soothing, safe, calm breathing relaxation"
+    },
+    {
+      "id": "story-4-routine-train-morning",
+      "fileName": "story-4-buoi-sang-den-truong.jpg",
+      "lessonTitle": "Đoàn Tàu Thói Quen Buổi Sáng",
+      "characters": ["Bé Minh", "Bạn Cún Thám Tử"],
+      "setting": "a warm, bright Vietnamese family living room in the morning with soft golden sunlight",
+      "situation": "Bé Minh neatly puts on his school backpack and shoes by the doorway with a proud confident smile, ready for school while Bạn Cún Thám Tử waves cheerfully",
+      "emotionCue": "proud, independent, cheerful morning energy"
+    },
+    {
+      "id": "story-5-meaning-prism-candy-math",
+      "fileName": "story-5-lang-kinh-de-nhu-an-keo.jpg",
+      "lessonTitle": "Lăng Kính Hiểu Ý: Dễ Như Ăn Kẹo",
+      "characters": ["Bé Minh", "Bạn Nam"],
+      "setting": "a bright pastel Vietnamese elementary school classroom desk with notebooks and pencils",
+      "situation": "Bạn Nam finishes a simple addition problem in his notebook and smiles playfully talking to Bé Minh, with a whimsical translucent pastel thought-cloud showing a glowing candy icon transforming into a lightbulb of understanding",
+      "emotionCue": "aha moment, friendly humor, clear understanding"
+    }
+  ]
+}
