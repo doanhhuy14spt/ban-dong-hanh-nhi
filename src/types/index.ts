@@ -257,6 +257,7 @@ export interface AuthUserSession {
   fullName: string;
   role: "parent" | "educator";
   pinCode: string;
+  needsPinSetup?: boolean;
   isLocalFallback?: boolean;
 }
 

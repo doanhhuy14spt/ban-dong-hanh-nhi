@@ -15,6 +15,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
+import { grantParentPinUnlockSession } from "@/lib/auth/parent-pin-gate";
 import { isSupabaseConfigured } from "@/lib/supabase/client";
 import {
   getParentSettings,
@@ -102,6 +103,10 @@ export default function LoginPage() {
   }, []);
 
   const handleContinueWithLocalProfile = () => {
+    if (!/^\d{4}$/.test(localPinCode)) {
+      setErrorMsg("Mã khóa 4 số Cổng Phụ huynh phải gồm đúng 4 chữ số (0–9).");
+      return;
+    }
     const derivedName =
       localFullName.trim() ||
       (email.includes("@") ? email.split("@")[0] : "") ||
@@ -111,8 +116,9 @@ export default function LoginPage() {
       email: email.trim() || "phuhuynh@local.app",
       fullName: derivedName,
       role: localRole,
-      pinCode: /^\d{4}$/.test(localPinCode) ? localPinCode : "1234",
+      pinCode: localPinCode,
     });
+    grantParentPinUnlockSession();
     router.push("/parent/dashboard");
   };
 
@@ -133,6 +139,7 @@ export default function LoginPage() {
         }
         return;
       }
+      grantParentPinUnlockSession();
       router.push("/parent/dashboard");
     } catch (err) {
       const raw = err instanceof Error ? err.message : "Failed to fetch";
@@ -145,6 +152,7 @@ export default function LoginPage() {
 
   const handleDemoQuickStart = () => {
     seedSampleMinhAnProfile();
+    grantParentPinUnlockSession();
     router.push("/parent/dashboard");
   };
 

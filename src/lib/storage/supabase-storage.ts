@@ -109,22 +109,48 @@ export async function getCloudAuthSession(): Promise<AuthUserSession | null> {
 
     const { data: profileRow } = await supabase
       .from("profiles")
-      .select("full_name, role, pin_code")
+      .select("*")
       .eq("id", user.id)
       .maybeSingle();
 
+    const rowMap = (profileRow ?? {}) as Record<string, unknown>;
+    const metaMap = (user.user_metadata ?? {}) as Record<string, unknown>;
+
     const fullName =
-      (profileRow?.full_name as string | undefined) ??
-      (user.user_metadata?.full_name as string | undefined) ??
+      (typeof rowMap.full_name === "string" && rowMap.full_name) ||
+      (typeof metaMap.full_name === "string" && metaMap.full_name) ||
       "Phụ huynh Đồng hành";
     const role =
-      profileRow?.role === "educator" || user.user_metadata?.role === "educator"
+      rowMap.role === "educator" || metaMap.role === "educator"
         ? "educator"
         : "parent";
+
+    const metaParentPin =
+      typeof metaMap.parent_pin === "string" && /^\d{4}$/.test(metaMap.parent_pin)
+        ? metaMap.parent_pin
+        : null;
+    const rowParentPin =
+      typeof rowMap.parent_pin === "string" && /^\d{4}$/.test(rowMap.parent_pin)
+        ? rowMap.parent_pin
+        : null;
+    const metaPinCode =
+      typeof metaMap.pin_code === "string" && /^\d{4}$/.test(metaMap.pin_code)
+        ? metaMap.pin_code
+        : null;
+    const rowPinCode =
+      typeof rowMap.pin_code === "string" && /^\d{4}$/.test(rowMap.pin_code)
+        ? rowMap.pin_code
+        : null;
+
+    const hasExplicitParentPin = Boolean(
+      metaParentPin ||
+        rowParentPin ||
+        metaPinCode ||
+        (rowPinCode && rowPinCode !== "1234")
+    );
+
     const pinCode =
-      (profileRow?.pin_code as string | undefined) ??
-      (user.user_metadata?.pin_code as string | undefined) ??
-      "1234";
+      metaParentPin ?? rowParentPin ?? metaPinCode ?? rowPinCode ?? "1234";
 
     updateParentSettings({
       fullName,
@@ -138,6 +164,7 @@ export async function getCloudAuthSession(): Promise<AuthUserSession | null> {
       fullName,
       role,
       pinCode,
+      needsPinSetup: !hasExplicitParentPin,
       isLocalFallback: false,
     };
   } catch {
@@ -217,6 +244,7 @@ export async function signUpParentCloud(params: {
         data: {
           full_name: cleanName,
           role: params.role,
+          parent_pin: cleanPin,
           pin_code: cleanPin,
         },
       },

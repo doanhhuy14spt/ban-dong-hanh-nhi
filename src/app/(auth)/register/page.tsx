@@ -13,6 +13,7 @@ import {
   Sparkles,
   UserPlus,
 } from "lucide-react";
+import { grantParentPinUnlockSession } from "@/lib/auth/parent-pin-gate";
 import { isSupabaseConfigured } from "@/lib/supabase/client";
 import {
   saveLocalFallbackAccount,
@@ -72,12 +73,17 @@ export default function RegisterPage() {
   }, []);
 
   const handleContinueWithLocalProfile = () => {
+    if (!/^\d{4}$/.test(pinCode)) {
+      setErrorMsg("Mã khóa 4 số (Cổng Phụ huynh) phải gồm đúng 4 chữ số (0–9).");
+      return;
+    }
     saveLocalFallbackAccount({
       email: email.trim() || "phuhuynh@local.app",
       fullName: fullName.trim() || "Phụ huynh Đồng hành",
       role,
-      pinCode: /^\d{4}$/.test(pinCode) ? pinCode : "1234",
+      pinCode,
     });
+    grantParentPinUnlockSession();
     router.push("/parent/dashboard");
   };
 
@@ -85,6 +91,12 @@ export default function RegisterPage() {
     e.preventDefault();
     setErrorMsg(null);
     setSuccessMsg(null);
+
+    if (!/^\d{4}$/.test(pinCode)) {
+      setErrorMsg("Mã khóa 4 số (Cổng Phụ huynh) phải gồm đúng 4 chữ số (0–9).");
+      return;
+    }
+
     setLoading(true);
 
     try {
@@ -112,6 +124,7 @@ export default function RegisterPage() {
         return;
       }
 
+      grantParentPinUnlockSession();
       router.push("/parent/dashboard");
     } catch (err) {
       const raw = err instanceof Error ? err.message : "Failed to fetch";
@@ -315,17 +328,21 @@ export default function RegisterPage() {
                   htmlFor="reg-pin"
                   className="block text-sm font-bold text-slate-ink"
                 >
-                  Mã khóa 4 số (Cổng Phụ huynh)
+                  Mã khóa 4 số (Cổng Phụ huynh) *
                 </label>
                 <input
                   id="reg-pin"
                   type="text"
                   inputMode="numeric"
+                  required
+                  minLength={4}
                   maxLength={4}
+                  pattern="\d{4}"
                   value={pinCode}
                   onChange={(e) =>
                     setPinCode(e.target.value.replace(/[^0-9]/g, ""))
                   }
+                  placeholder="4 chữ số (0–9)"
                   className="mt-1.5 h-11 w-full rounded-xl border-2 border-[#CBD5E1] bg-[#F8FAFC] px-3 text-center text-base font-bold tracking-widest text-parent-navy focus:border-parent-navy focus:bg-white focus:outline-none"
                 />
               </div>
@@ -362,6 +379,7 @@ export default function RegisterPage() {
             type="button"
             onClick={() => {
               seedSampleMinhAnProfile();
+              grantParentPinUnlockSession();
               router.push("/parent/dashboard");
             }}
             className="mt-3 inline-flex min-h-12 items-center gap-2 rounded-2xl bg-calm-teal px-6 py-2.5 text-sm font-bold text-white hover:bg-[#0F766E]"

@@ -12,6 +12,7 @@ create table if not exists public.profiles (
   full_name text not null default 'Phụ huynh Đồng hành',
   role text not null default 'parent' check (role in ('parent', 'educator')),
   pin_code text not null default '1234' check (char_length(pin_code) = 4),
+  parent_pin text check (parent_pin is null or char_length(parent_pin) = 4),
   created_at timestamptz not null default now()
 );
 
@@ -113,7 +114,7 @@ language plpgsql
 security definer set search_path = ''
 as $$
 begin
-  insert into public.profiles (id, full_name, role, pin_code)
+  insert into public.profiles (id, full_name, role, pin_code, parent_pin)
   values (
     new.id,
     coalesce(new.raw_user_meta_data ->> 'full_name', 'Phụ huynh Đồng hành'),
@@ -123,9 +124,18 @@ begin
       else 'parent'
     end,
     case
+      when length(coalesce(new.raw_user_meta_data ->> 'parent_pin', '')) = 4
+      then (new.raw_user_meta_data ->> 'parent_pin')
       when length(coalesce(new.raw_user_meta_data ->> 'pin_code', '')) = 4
       then (new.raw_user_meta_data ->> 'pin_code')
       else '1234'
+    end,
+    case
+      when length(coalesce(new.raw_user_meta_data ->> 'parent_pin', '')) = 4
+      then (new.raw_user_meta_data ->> 'parent_pin')
+      when length(coalesce(new.raw_user_meta_data ->> 'pin_code', '')) = 4
+      then (new.raw_user_meta_data ->> 'pin_code')
+      else null
     end
   )
   on conflict (id) do nothing;

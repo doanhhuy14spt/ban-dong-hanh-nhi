@@ -11,6 +11,7 @@ import {
   UserCheck,
 } from "lucide-react";
 import { SPECIAL_INTEREST_OPTIONS } from "@/data/screening-questions";
+import { saveNewParentPinEverywhere } from "@/lib/auth/parent-pin-gate";
 import {
   STORAGE_CHANGE_EVENT,
   createUuid,
@@ -171,12 +172,19 @@ export default function ChildProfilePage() {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const cleanName = nickname.trim() || "Bé Yêu";
-    const cleanPin = /^\d{4}$/.test(pinCode) ? pinCode : "1234";
+    if (!/^\d{4}$/.test(pinCode)) {
+      setSavedNotice(
+        "Mã PIN Cổng Phụ huynh cần gồm đúng 4 chữ số (0–9). Mời bạn kiểm tra lại nhé!"
+      );
+      return;
+    }
+    const cleanPin = pinCode;
 
     updateParentSettings({
       role: parentRole,
       pinCode: cleanPin,
     });
+    void saveNewParentPinEverywhere(cleanPin);
 
     const id = editingId ?? createUuid();
     const saved = upsertChildProfile({

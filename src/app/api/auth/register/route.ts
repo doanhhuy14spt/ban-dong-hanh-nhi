@@ -80,6 +80,7 @@ export async function POST(request: NextRequest) {
         data: {
           full_name: fullName,
           role,
+          parent_pin: pinCode,
           pin_code: pinCode,
         },
       },

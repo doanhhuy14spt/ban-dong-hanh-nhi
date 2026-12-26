@@ -74,31 +74,43 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    const metaMap = (data.user?.user_metadata ?? {}) as Record<string, unknown>;
     let fullName =
-      (data.user?.user_metadata?.full_name as string | undefined) ??
+      (typeof metaMap.full_name === "string" && metaMap.full_name) ||
       "Phụ huynh Đồng hành";
     let role: "parent" | "educator" =
-      data.user?.user_metadata?.role === "educator" ? "educator" : "parent";
+      metaMap.role === "educator" ? "educator" : "parent";
     let pinCode =
-      (data.user?.user_metadata?.pin_code as string | undefined) ?? "1234";
+      (typeof metaMap.parent_pin === "string" && /^\d{4}$/.test(metaMap.parent_pin)
+        ? metaMap.parent_pin
+        : typeof metaMap.pin_code === "string" && /^\d{4}$/.test(metaMap.pin_code)
+          ? metaMap.pin_code
+          : "1234");
 
     if (data.user) {
       try {
         const { data: profileRow } = await supabase
           .from("profiles")
-          .select("full_name, role, pin_code")
+          .select("*")
           .eq("id", data.user.id)
           .maybeSingle();
 
         if (profileRow) {
-          if (typeof profileRow.full_name === "string" && profileRow.full_name) {
-            fullName = profileRow.full_name;
+          const rowMap = profileRow as Record<string, unknown>;
+          if (typeof rowMap.full_name === "string" && rowMap.full_name) {
+            fullName = rowMap.full_name;
           }
-          if (profileRow.role === "educator" || profileRow.role === "parent") {
-            role = profileRow.role;
+          if (rowMap.role === "educator" || rowMap.role === "parent") {
+            role = rowMap.role;
           }
-          if (typeof profileRow.pin_code === "string" && /^\d{4}$/.test(profileRow.pin_code)) {
-            pinCode = profileRow.pin_code;
+          if (typeof rowMap.parent_pin === "string" && /^\d{4}$/.test(rowMap.parent_pin)) {
+            pinCode = rowMap.parent_pin;
+          } else if (
+            !(typeof metaMap.parent_pin === "string" && /^\d{4}$/.test(metaMap.parent_pin)) &&
+            typeof rowMap.pin_code === "string" &&
+            /^\d{4}$/.test(rowMap.pin_code)
+          ) {
+            pinCode = rowMap.pin_code;
           }
         }
       } catch {

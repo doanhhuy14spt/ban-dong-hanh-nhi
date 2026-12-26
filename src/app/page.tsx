@@ -17,6 +17,7 @@ import {
   Users,
 } from "lucide-react";
 import { MedicalDisclaimerBox } from "@/components/parent/MedicalDisclaimerBox";
+import { grantParentPinUnlockSession } from "@/lib/auth/parent-pin-gate";
 import { seedSampleMinhAnProfile } from "@/lib/storage";
 
 const FEATURED_STATION_COVERS = [
@@ -87,6 +88,7 @@ export default function HomePage() {
 
   const handleQuickDemoMinhAn = () => {
     seedSampleMinhAnProfile();
+    grantParentPinUnlockSession();
     router.push("/parent/dashboard");
   };
 
