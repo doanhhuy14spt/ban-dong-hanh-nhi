@@ -1,10 +1,15 @@
 import { NextResponse, type NextRequest } from "next/server";
 import {
-  isSupabaseNetworkOrConfigError,
+  formatSafeAuthTechnicalDetail,
   translateSupabaseAuthError,
 } from "@/lib/supabase/auth-errors";
-import { getAuthRedirectUrl } from "@/lib/supabase/client";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import {
+  getServerRuntimeSupabaseConfig,
+  getSupabaseServerClient,
+} from "@/lib/supabase/server";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 interface RegisterRequestBody {
   email?: string;
@@ -15,10 +20,34 @@ interface RegisterRequestBody {
   origin?: string;
 }
 
+interface NodeErrorCause {
+  code?: string;
+  hostname?: string;
+  message?: string;
+}
+
+function extractNodeCauseDetail(err: unknown, host: string): string {
+  const base = formatSafeAuthTechnicalDetail(err, host);
+  if (err && typeof err === "object" && "cause" in err) {
+    const cause = (err as { cause?: NodeErrorCause }).cause;
+    if (cause && (cause.code || cause.message)) {
+      const causeParts = [
+        cause.code ? `cause.code=${cause.code}` : "",
+        cause.hostname ? `hostname=${cause.hostname}` : "",
+        cause.message ? `cause=${cause.message}` : "",
+      ].filter(Boolean);
+      if (causeParts.length > 0) {
+        return `${base} (${causeParts.join(", ")})`;
+      }
+    }
+  }
+  return base;
+}
+
 /**
  * POST /api/auth/register
- * Cổng đăng ký trung gian qua Next.js Server Route:
- * Tự động chuẩn hóa Redirect URL theo tên miền thực tế và bảo vệ luồng đăng ký khi trình duyệt gặp lỗi mạng trực tiếp.
+ * Thực hiện đăng ký tài khoản Supabase Auth hoàn toàn từ phía Server (Next.js Route Handler)
+ * và kích hoạt gửi Email xác nhận với `emailRedirectTo: ${origin}/auth/callback`.
  */
 export async function POST(request: NextRequest) {
   let body: RegisterRequestBody = {};
@@ -27,9 +56,10 @@ export async function POST(request: NextRequest) {
   } catch {
     return NextResponse.json(
       {
+        success: false,
         ok: false,
-        canUseLocalFallback: false,
-        error: "Dữ liệu đăng ký gửi lên chưa hợp lệ.",
+        error: "Dữ liệu đăng ký gửi lên không đúng định dạng JSON.",
+        details: "INVALID_JSON_BODY",
       },
       { status: 400 }
     );
@@ -43,33 +73,65 @@ export async function POST(request: NextRequest) {
   const pinCode =
     body.pinCode && /^\d{4}$/.test(body.pinCode) ? body.pinCode : "1234";
 
-  if (!email || password.length < 6) {
+  if (!email || !email.includes("@")) {
     return NextResponse.json(
       {
+        success: false,
         ok: false,
-        canUseLocalFallback: false,
-        error: "Mời bạn nhập địa chỉ Email hợp lệ và mật khẩu tối thiểu 6 ký tự.",
+        error: "Địa chỉ Email chưa hợp lệ.",
+        details: "INVALID_EMAIL",
       },
       { status: 400 }
     );
   }
 
+  if (password.length < 6) {
+    return NextResponse.json(
+      {
+        success: false,
+        ok: false,
+        error: "Mật khẩu cần có tối thiểu 6 ký tự.",
+        details: "PASSWORD_TOO_SHORT",
+      },
+      { status: 400 }
+    );
+  }
+
+  const { url, anonKey, host } = getServerRuntimeSupabaseConfig();
+  if (!url || !anonKey) {
+    return NextResponse.json(
+      {
+        success: false,
+        ok: false,
+        canUseLocalFallback: true,
+        error:
+          "Thiếu biến môi trường NEXT_PUBLIC_SUPABASE_URL hoặc NEXT_PUBLIC_SUPABASE_ANON_KEY trên máy chủ.",
+        details: `ENV_MISSING (hasUrl=${Boolean(url)}, hasAnonKey=${Boolean(anonKey)})`,
+      },
+      { status: 500 }
+    );
+  }
+
   const supabase = await getSupabaseServerClient();
   if (!supabase) {
-    return NextResponse.json({
-      ok: false,
-      canUseLocalFallback: true,
-      error:
-        "Máy chủ chưa được cấu hình biến môi trường NEXT_PUBLIC_SUPABASE_URL và NEXT_PUBLIC_SUPABASE_ANON_KEY. Bạn có thể tiếp tục ngay với Hồ sơ Lưu trên thiết bị này!",
-    });
+    return NextResponse.json(
+      {
+        success: false,
+        ok: false,
+        canUseLocalFallback: true,
+        error: "Không thể khởi tạo Supabase Server Client.",
+        details: `SERVER_CLIENT_NULL • Domain: ${host}`,
+      },
+      { status: 500 }
+    );
   }
 
   const requestUrl = new URL(request.url);
   const safeOrigin =
-    body.origin && /^https?:\/\//i.test(body.origin)
-      ? body.origin.replace(/\/+$/, "")
+    body.origin && /^https?:\/\//i.test(body.origin.trim())
+      ? body.origin.trim().replace(/\/+$/, "")
       : requestUrl.origin;
-  const emailRedirectTo = getAuthRedirectUrl("/auth/callback", safeOrigin);
+  const emailRedirectTo = `${safeOrigin}/auth/callback`;
 
   try {
     const { data, error } = await supabase.auth.signUp({
@@ -80,40 +142,56 @@ export async function POST(request: NextRequest) {
         data: {
           full_name: fullName,
           role,
-          parent_pin: pinCode,
           pin_code: pinCode,
+          parent_pin: pinCode,
         },
       },
     });
 
     if (error) {
-      const lower = error.message.toLowerCase();
-      const canFallback =
-        isSupabaseNetworkOrConfigError(error.message) ||
-        lower.includes("rate limit") ||
-        lower.includes("invalid api key");
+      const details = extractNodeCauseDetail(error, host);
+      const status =
+        typeof error.status === "number" &&
+        error.status >= 400 &&
+        error.status < 600
+          ? error.status
+          : 502;
 
-      return NextResponse.json({
-        ok: false,
-        canUseLocalFallback: canFallback,
-        error: translateSupabaseAuthError(error.message),
-      });
+      return NextResponse.json(
+        {
+          success: false,
+          ok: false,
+          canUseLocalFallback: true,
+          error: error.message,
+          friendlyError: translateSupabaseAuthError(error.message),
+          details,
+        },
+        { status }
+      );
     }
 
-    // Supabase ẩn lỗi trùng email khi bật Confirm Email bằng cách trả về identities rỗng
+    // Khi bật Confirm Email, Supabase trả về identities=[] nếu email đã tồn tại
     if (
       data.user &&
       Array.isArray(data.user.identities) &&
       data.user.identities.length === 0
     ) {
-      return NextResponse.json({
-        ok: false,
-        canUseLocalFallback: false,
-        error: "Email này đã được đăng ký, mời bạn chuyển sang Đăng nhập.",
-      });
+      return NextResponse.json(
+        {
+          success: false,
+          ok: false,
+          canUseLocalFallback: false,
+          error: "Email này đã được đăng ký, mời bạn chuyển sang Đăng nhập.",
+          friendlyError:
+            "Email này đã được đăng ký, mời bạn chuyển sang Đăng nhập.",
+          details: `USER_ALREADY_REGISTERED • Domain: ${host}`,
+        },
+        { status: 409 }
+      );
     }
 
-    const needsEmailConfirm = Boolean(data.user && !data.session);
+    const needsEmailConfirmation = !data.session;
+
     if (data.session && data.user) {
       try {
         await supabase.from("profiles").upsert({
@@ -127,22 +205,36 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    return NextResponse.json({
-      ok: true,
-      needsEmailConfirm,
-      session: data.session
-        ? {
-            access_token: data.session.access_token,
-            refresh_token: data.session.refresh_token,
-          }
-        : null,
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        ok: true,
+        needsEmailConfirmation,
+        needsEmailConfirm: needsEmailConfirmation,
+        email,
+        session: data.session
+          ? {
+              access_token: data.session.access_token,
+              refresh_token: data.session.refresh_token,
+            }
+          : null,
+      },
+      { status: 200 }
+    );
   } catch (err) {
-    const raw = err instanceof Error ? err.message : "Failed to fetch";
-    return NextResponse.json({
-      ok: false,
-      canUseLocalFallback: true,
-      error: translateSupabaseAuthError(raw),
-    });
+    const raw = err instanceof Error ? err.message : String(err);
+    const details = extractNodeCauseDetail(err, host);
+
+    return NextResponse.json(
+      {
+        success: false,
+        ok: false,
+        canUseLocalFallback: true,
+        error: raw,
+        friendlyError: translateSupabaseAuthError(raw),
+        details,
+      },
+      { status: 502 }
+    );
   }
 }

@@ -1,16 +1,25 @@
 import { NextResponse } from "next/server";
-import {
-  createSupabaseFetchWithTimeout,
-  getCleanSupabaseAnonKey,
-  getCleanSupabaseUrl,
-  getSupabaseProjectMismatchInfo,
-} from "@/lib/supabase/client";
+import { createSupabaseFetchWithTimeout, getSupabaseProjectMismatchInfo } from "@/lib/supabase/client";
+import { getServerRuntimeSupabaseConfig } from "@/lib/supabase/server";
 
+export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-function extractHost(fullUrl: string): string | null {
+/**
+ * Che bớt ký tự giữa của Project Ref để hiển thị an toàn mà vẫn phân biệt rõ domain thật hay placeholder.
+ * Ví dụ: `https://oiupqkcjipzjpfrvxtsz.supabase.co` -> `https://oiu***tsz.supabase.co`
+ */
+function maskSupabaseUrlDisplay(fullUrl: string): string | null {
+  if (!fullUrl) return null;
   try {
-    return new URL(fullUrl).host;
+    const parsed = new URL(fullUrl);
+    const parts = parsed.hostname.split(".");
+    if (parts.length >= 3 && parts[0].length > 6) {
+      const ref = parts[0];
+      const maskedRef = `${ref.slice(0, 3)}***${ref.slice(-3)}`;
+      return `${parsed.protocol}//${maskedRef}.${parts.slice(1).join(".")}`;
+    }
+    return `${parsed.protocol}//${parsed.host}`;
   } catch {
     return null;
   }
@@ -24,14 +33,13 @@ interface NodeFetchErrorCause {
 
 /**
  * GET /api/health/auth
- * Chẩn đoán chính xác kết nối từ Server tới Supabase Auth qua endpoint chuẩn `/auth/v1/settings`
- * (tránh hoàn toàn báo lỗi DNS giả / false-positive do CORS hoặc `/auth/v1/health` bị chặn trên một số cấu hình).
+ * Kiểm tra kết nối Supabase qua `/auth/v1/health` kèm header `apikey: NEXT_PUBLIC_SUPABASE_ANON_KEY`,
+ * trả về `supabaseHost` dạng che ký tự giữa (`https://abc***xyz.supabase.co`).
  */
 export async function GET() {
-  const url = getCleanSupabaseUrl();
-  const anonKey = getCleanSupabaseAnonKey();
+  const { url, anonKey } = getServerRuntimeSupabaseConfig();
   const envConfigured = Boolean(url && anonKey);
-  const host = url ? extractHost(url) : null;
+  const maskedHost = url ? maskSupabaseUrlDisplay(url) : null;
 
   if (!envConfigured) {
     return NextResponse.json({
@@ -40,7 +48,7 @@ export async function GET() {
       errorCode: "ENV_MISSING",
       supabaseHost: null,
       statusMessage:
-        "Chưa cấu hình đầy đủ NEXT_PUBLIC_SUPABASE_URL và NEXT_PUBLIC_SUPABASE_ANON_KEY trên môi trường máy chủ (Vercel Environment Variables).",
+        "Chưa cấu hình đầy đủ NEXT_PUBLIC_SUPABASE_URL và NEXT_PUBLIC_SUPABASE_ANON_KEY.",
       checkedAt: new Date().toISOString(),
     });
   }
@@ -51,8 +59,9 @@ export async function GET() {
       envConfigured: true,
       supabaseReachable: false,
       errorCode: "PROJECT_KEY_MISMATCH",
-      supabaseHost: host,
-      statusMessage: `NEXT_PUBLIC_SUPABASE_URL đang trỏ tới dự án "${mismatch.urlRef}" nhưng NEXT_PUBLIC_SUPABASE_ANON_KEY lại thuộc dự án "${mismatch.keyRef}". Hãy đồng bộ cả 2 biến từ cùng một dự án Supabase rồi Redeploy trên Vercel.`,
+      supabaseHost: maskedHost,
+      statusMessage:
+        "NEXT_PUBLIC_SUPABASE_URL và NEXT_PUBLIC_SUPABASE_ANON_KEY đang thuộc hai dự án Supabase khác nhau.",
       checkedAt: new Date().toISOString(),
     });
   }
@@ -61,12 +70,11 @@ export async function GET() {
   const timeoutFetch = createSupabaseFetchWithTimeout(6000);
 
   try {
-    // Dùng `/auth/v1/settings` kèm `apikey` & `Authorization` — đúng chuẩn GoTrue mà @supabase/supabase-js sử dụng
-    const res = await timeoutFetch(`${url}/auth/v1/settings`, {
+    // Chỉ kiểm tra qua `/auth/v1/health` có đính kèm header `apikey` chuẩn (không gọi trần SUPABASE_URL)
+    const res = await timeoutFetch(`${url}/auth/v1/health`, {
       method: "GET",
       headers: {
         apikey: anonKey,
-        Authorization: `Bearer ${anonKey}`,
       },
       cache: "no-store",
     });
@@ -74,27 +82,14 @@ export async function GET() {
     const latencyMs = Date.now() - startedAt;
 
     if (res.ok) {
-      let emailAutoconfirm: boolean | null = null;
-      try {
-        const settings = (await res.json()) as { autoconfirm?: boolean };
-        if (typeof settings.autoconfirm === "boolean") {
-          emailAutoconfirm = settings.autoconfirm;
-        }
-      } catch {
-        // Không bắt buộc parse chi tiết settings
-      }
-
       return NextResponse.json({
         envConfigured: true,
         supabaseReachable: true,
         errorCode: null,
-        supabaseHost: host,
+        supabaseHost: maskedHost,
         httpStatus: res.status,
         latencyMs,
-        emailConfirmationEnabled:
-          emailAutoconfirm === null ? null : !emailAutoconfirm,
-        statusMessage:
-          "Kết nối từ máy chủ tới Đám mây Supabase Auth hoạt động thông suốt.",
+        statusMessage: `Kết nối tới Supabase Auth (${maskedHost}) hoạt động thông suốt.`,
         checkedAt: new Date().toISOString(),
       });
     }
@@ -104,27 +99,25 @@ export async function GET() {
         envConfigured: true,
         supabaseReachable: false,
         errorCode: "INVALID_ANON_KEY",
-        supabaseHost: host,
+        supabaseHost: maskedHost,
         httpStatus: res.status,
         latencyMs,
-        statusMessage:
-          "Kết nối DNS/Mạng tới Supabase thông suốt nhưng khóa NEXT_PUBLIC_SUPABASE_ANON_KEY bị từ chối (HTTP 401/403). Mời kiểm tra lại Anon/Publishable Key trong Supabase Settings.",
+        statusMessage: `Máy chủ Supabase (${maskedHost}) từ chối khóa NEXT_PUBLIC_SUPABASE_ANON_KEY (HTTP ${res.status}).`,
         checkedAt: new Date().toISOString(),
       });
     }
 
-    // Mọi mã HTTP phản hồi được từ máy chủ đều chứng tỏ DNS phân giải thành công (không báo nhầm lỗi DNS)
     return NextResponse.json({
       envConfigured: true,
       supabaseReachable: res.status < 500,
       errorCode: res.status >= 500 ? `HTTP_${res.status}` : null,
-      supabaseHost: host,
+      supabaseHost: maskedHost,
       httpStatus: res.status,
       latencyMs,
       statusMessage:
         res.status >= 500
-          ? `Máy chủ Supabase (${host}) đang bảo trì hoặc tạm dừng (HTTP ${res.status}).`
-          : "Kết nối mạng tới máy chủ Supabase hoạt động bình thường.",
+          ? `Máy chủ Supabase (${maskedHost}) phản hồi mã HTTP ${res.status} (dự án có thể đang Paused).`
+          : `Kết nối tới ${maskedHost} phản hồi HTTP ${res.status}.`,
       checkedAt: new Date().toISOString(),
     });
   } catch (err) {
@@ -139,33 +132,26 @@ export async function GET() {
     const isTimeout =
       raw.toLowerCase().includes("timeout") ||
       raw.toLowerCase().includes("abort") ||
-      causeCode === "ETIMEDOUT" ||
-      causeCode === "UND_ERR_CONNECT_TIMEOUT";
+      causeCode === "ETIMEDOUT";
 
-    const isRealDnsNotFound =
+    const isDnsNotFound =
       causeCode === "ENOTFOUND" || causeCode === "EAI_AGAIN";
-
-    let statusMessage: string;
-    let errorCode: string;
-
-    if (isTimeout) {
-      errorCode = "TIMEOUT";
-      statusMessage = `Quá thời gian 6 giây chờ phản hồi từ ${host} (dự án Supabase có thể đang khởi động lại — mời thử lại sau ít giây).`;
-    } else if (isRealDnsNotFound) {
-      errorCode = "DNS_ENOTFOUND";
-      statusMessage = `Tên miền Supabase "${host}" hiện không tồn tại trên hệ thống DNS (do dự án Free Tier trên Supabase Dashboard đang ở trạng thái Paused/Đã xóa, hoặc bạn đã tạo dự án Supabase mới nhưng chưa cập nhật lại NEXT_PUBLIC_SUPABASE_URL & Redeploy trên Vercel).`;
-    } else {
-      errorCode = causeCode || "NETWORK_ERROR";
-      statusMessage = `Chưa thể thiết lập kết nối HTTPS tới máy chủ Supabase (${host}). Bạn có thể thử lại hoặc tiếp tục lưu hồ sơ trên thiết bị này.`;
-    }
 
     return NextResponse.json({
       envConfigured: true,
       supabaseReachable: false,
-      errorCode,
-      supabaseHost: host,
+      errorCode: isTimeout
+        ? "TIMEOUT"
+        : isDnsNotFound
+          ? "DNS_ENOTFOUND"
+          : causeCode || "NETWORK_ERROR",
+      supabaseHost: maskedHost,
       latencyMs,
-      statusMessage,
+      statusMessage: isTimeout
+        ? `Quá thời gian 6 giây chờ phản hồi từ ${maskedHost}.`
+        : isDnsNotFound
+          ? `Không phân giải được DNS cho ${maskedHost} (mã lỗi: ${causeCode}). Dự án Supabase này có thể đang ở trạng thái Paused/Đã xóa trên Supabase Dashboard.`
+          : `Không kết nối được tới ${maskedHost} (${raw}).`,
       checkedAt: new Date().toISOString(),
     });
   }

@@ -17,15 +17,38 @@ import {
   UserPlus,
 } from "lucide-react";
 import { grantParentPinUnlockSession } from "@/lib/auth/parent-pin-gate";
-import { formatSafeAuthTechnicalDetail } from "@/lib/supabase/auth-errors";
-import { getSupabaseTargetHost } from "@/lib/supabase/client";
+import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
-  resendSignupConfirmationEmail,
+  clearLocalFallbackAccount,
+  pullCloudDataToLocalCache,
   saveLocalFallbackAccount,
   seedSampleMinhAnProfile,
-  signUpParentCloud,
-  translateSupabaseAuthError,
+  updateParentSettings,
 } from "@/lib/storage";
+
+interface RegisterApiResponse {
+  success?: boolean;
+  ok?: boolean;
+  needsEmailConfirmation?: boolean;
+  needsEmailConfirm?: boolean;
+  canUseLocalFallback?: boolean;
+  error?: string;
+  friendlyError?: string;
+  details?: string;
+  session?: {
+    access_token: string;
+    refresh_token: string;
+  } | null;
+}
+
+interface ResendApiResponse {
+  success?: boolean;
+  ok?: boolean;
+  message?: string;
+  error?: string;
+  friendlyError?: string;
+  details?: string;
+}
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -42,7 +65,7 @@ export default function RegisterPage() {
   const [technicalError, setTechnicalError] = useState<string | null>(null);
   const [showLocalFallbackBtn, setShowLocalFallbackBtn] = useState(false);
 
-  // Trạng thái màn hình chờ xác nhận Email sau khi đăng ký thành công
+  // Màn hình thông báo kiểm tra Email xác nhận sau khi Server đăng ký thành công
   const [pendingConfirmEmail, setPendingConfirmEmail] = useState<string | null>(
     null
   );
@@ -51,6 +74,7 @@ export default function RegisterPage() {
   const [resendFeedback, setResendFeedback] = useState<{
     ok: boolean;
     text: string;
+    details?: string;
   } | null>(null);
 
   useEffect(() => {
@@ -108,39 +132,83 @@ export default function RegisterPage() {
     setLoading(true);
 
     try {
-      // Gọi trực tiếp supabase.auth.signUp() không qua bước pre-ping thủ công
-      const res = await signUpParentCloud({
-        email: cleanEmail,
-        password,
-        fullName: cleanFullName,
-        role,
-        pinCode,
+      const origin =
+        typeof window !== "undefined" ? window.location.origin : "";
+
+      const response = await fetch("/api/auth/register", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          email: cleanEmail,
+          password,
+          fullName: cleanFullName,
+          role,
+          pinCode,
+          origin,
+        }),
       });
 
-      if (!res.ok) {
-        setErrorMsg(res.error ?? "Đăng ký chưa thành công, mời bạn thử lại.");
-        setTechnicalError(res.technicalDetail ?? null);
-        if (res.canUseLocalFallback) {
+      const result = (await response.json()) as RegisterApiResponse;
+
+      if (!response.ok || !result.success) {
+        console.error("[Register API Error]", {
+          httpStatus: response.status,
+          result,
+        });
+
+        const primaryError = result.friendlyError
+          ? `${result.friendlyError} (${result.error ?? `HTTP ${response.status}`})`
+          : result.error ?? `Đăng ký thất bại (HTTP ${response.status}).`;
+
+        setErrorMsg(primaryError);
+        setTechnicalError(
+          result.details ??
+            (result.error
+              ? `HTTP ${response.status} | ${result.error}`
+              : `HTTP ${response.status}`)
+        );
+        if (result.canUseLocalFallback !== false) {
           setShowLocalFallbackBtn(true);
         }
         return;
       }
 
-      if (res.needsEmailConfirm) {
+      // Lưu cấu hình cục bộ cho Phụ huynh / Giáo viên
+      updateParentSettings({
+        fullName: cleanFullName,
+        role,
+        pinCode,
+      });
+      clearLocalFallbackAccount();
+
+      const needsConfirm = Boolean(
+        result.needsEmailConfirmation ?? result.needsEmailConfirm
+      );
+
+      if (needsConfirm) {
         setPendingConfirmEmail(cleanEmail);
         setResendCooldown(60);
         return;
       }
 
+      // Trường hợp Supabase tắt Confirm Email và trả về phiên đăng nhập ngay
+      if (result.session) {
+        const browserSupabase = getSupabaseBrowserClient();
+        if (browserSupabase) {
+          await browserSupabase.auth.setSession(result.session).catch(() => {});
+          await pullCloudDataToLocalCache().catch(() => {});
+        }
+      }
+
       grantParentPinUnlockSession();
       router.push("/parent/dashboard");
     } catch (err) {
-      console.error("[RegisterPage SignUp Unexpected Error]", err);
+      console.error("[Register Fetch Unexpected Error]", err);
       const raw = err instanceof Error ? err.message : String(err);
-      setErrorMsg(translateSupabaseAuthError(raw));
-      setTechnicalError(
-        formatSafeAuthTechnicalDetail(err, getSupabaseTargetHost())
-      );
+      setErrorMsg(`Không thể gọi tới API đăng ký của máy chủ: ${raw}`);
+      setTechnicalError(raw);
       setShowLocalFallbackBtn(true);
     } finally {
       setLoading(false);
@@ -152,24 +220,54 @@ export default function RegisterPage() {
 
     setResendingEmail(true);
     setResendFeedback(null);
-    const res = await resendSignupConfirmationEmail(pendingConfirmEmail);
-    setResendingEmail(false);
 
-    if (res.ok) {
-      setResendCooldown(60);
-      setResendFeedback({
-        ok: true,
-        text:
-          res.message ??
-          `Đã gửi lại Email xác nhận tới ${pendingConfirmEmail}.`,
+    try {
+      const origin =
+        typeof window !== "undefined" ? window.location.origin : "";
+      const response = await fetch("/api/auth/resend", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          email: pendingConfirmEmail,
+          origin,
+        }),
       });
-    } else {
+
+      const result = (await response.json()) as ResendApiResponse;
+
+      if (response.ok && result.success) {
+        setResendCooldown(60);
+        setResendFeedback({
+          ok: true,
+          text:
+            result.message ??
+            `Đã gửi lại liên kết xác nhận tới ${pendingConfirmEmail}.`,
+        });
+      } else {
+        console.error("[Resend API Error]", {
+          httpStatus: response.status,
+          result,
+        });
+        setResendFeedback({
+          ok: false,
+          text:
+            result.friendlyError ??
+            result.error ??
+            `Không thể gửi lại Email xác nhận (HTTP ${response.status}).`,
+          details: result.details ?? result.error,
+        });
+      }
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : String(err);
       setResendFeedback({
         ok: false,
-        text:
-          res.error ??
-          "Chưa thể gửi lại Email lúc này, mời bạn thử lại sau ít phút.",
+        text: `Lỗi kết nối tới API gửi lại Email: ${raw}`,
+        details: raw,
       });
+    } finally {
+      setResendingEmail(false);
     }
   };
 
@@ -193,39 +291,42 @@ export default function RegisterPage() {
                 </div>
                 <div>
                   <span className="inline-block rounded-full bg-[#F0FDFA] px-3 py-0.5 text-xs font-bold text-[#0F766E]">
-                    Đã tạo tài khoản Đám mây
+                    Đã gửi Email xác nhận
                   </span>
                   <h1 className="mt-1 text-2xl font-bold text-parent-navy">
-                    Kiểm tra Email để xác nhận
+                    Kiểm tra hộp thư của bạn
                   </h1>
                 </div>
               </div>
 
               <div className="space-y-2.5 rounded-2xl border border-[#5EEAD4] bg-[#F0FDFA] p-4 text-sm leading-relaxed text-[#115E59]">
-                <p>
-                  Hệ thống đã gửi một thư xác nhận tài khoản tới địa chỉ:
-                </p>
-                <p className="rounded-xl bg-white px-3.5 py-2 text-base font-bold text-parent-navy shadow-2xs">
-                  {pendingConfirmEmail}
-                </p>
-                <p>
-                  Mời bạn mở hộp thư đến (hoặc kiểm tra mục{" "}
-                  <strong>Thư rác / Spam / Quảng cáo</strong>) và bấm vào nút{" "}
-                  <strong>Xác nhận Email (Confirm your mail)</strong> để kích
-                  hoạt đồng bộ Đám mây nhé!
+                <p className="font-semibold">
+                  Đăng ký thành công! Vui lòng kiểm tra Hộp thư đến (hoặc mục
+                  Spam) của email{" "}
+                  <strong className="rounded-lg bg-white px-2 py-0.5 text-parent-navy">
+                    {pendingConfirmEmail}
+                  </strong>{" "}
+                  để bấm vào liên kết xác nhận.
                 </p>
               </div>
 
               {resendFeedback && (
                 <div
-                  className={`flex items-start gap-2.5 rounded-2xl border p-3.5 text-sm font-semibold ${
+                  className={`space-y-2 rounded-2xl border p-3.5 text-sm font-semibold ${
                     resendFeedback.ok
                       ? "border-[#5EEAD4] bg-[#F0FDFA] text-[#115E59]"
                       : "border-[#FCD34D] bg-[#FFFBEB] text-[#92400E]"
                   }`}
                 >
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-                  <span>{resendFeedback.text}</span>
+                  <div className="flex items-start gap-2.5">
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>{resendFeedback.text}</span>
+                  </div>
+                  {resendFeedback.details && (
+                    <p className="rounded-lg bg-white/80 px-2.5 py-1.5 font-mono text-xs font-normal break-all text-[#78350F]">
+                      Chi tiết: {resendFeedback.details}
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -252,7 +353,7 @@ export default function RegisterPage() {
                       ? "Đang gửi lại Email xác nhận..."
                       : resendCooldown > 0
                         ? `Gửi lại Email xác nhận (sau ${resendCooldown}s)`
-                        : "Chưa nhận được thư? Gửi lại Email xác nhận"}
+                        : "Gửi lại Email xác nhận"}
                   </span>
                 </button>
 
@@ -301,6 +402,13 @@ export default function RegisterPage() {
                 <div className="mt-5 space-y-3 rounded-2xl border border-[#FCD34D] bg-[#FFFBEB] p-4 text-sm font-semibold text-[#92400E]">
                   <p>{errorMsg}</p>
 
+                  {technicalError && (
+                    <div className="flex items-start gap-2 rounded-xl border border-[#FDE68A] bg-white/85 px-3 py-2 font-mono text-xs font-normal break-all text-[#78350F]">
+                      <Terminal className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#B45309]" />
+                      <span>Chi tiết Server API: {technicalError}</span>
+                    </div>
+                  )}
+
                   {showLocalFallbackBtn && (
                     <button
                       type="button"
@@ -312,13 +420,6 @@ export default function RegisterPage() {
                         Tiếp tục với Hồ sơ Lưu trên thiết bị này (Tự đồng bộ khi Đám mây mở lại)
                       </span>
                     </button>
-                  )}
-
-                  {technicalError && (
-                    <div className="flex items-start gap-2 rounded-xl border border-[#FDE68A] bg-white/80 px-3 py-2 font-mono text-xs font-normal break-all text-[#78350F]">
-                      <Terminal className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#B45309]" />
-                      <span>Mã lỗi gốc: {technicalError}</span>
-                    </div>
                   )}
                 </div>
               )}
@@ -397,16 +498,16 @@ export default function RegisterPage() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="grid grid-cols-1 items-end gap-4 sm:grid-cols-2">
                   <div>
-                    <span className="block text-sm font-bold text-slate-ink">
+                    <span className="block whitespace-nowrap text-sm font-bold text-slate-ink">
                       Vai trò sử dụng
                     </span>
                     <div className="mt-1.5 grid grid-cols-2 gap-2">
                       <button
                         type="button"
                         onClick={() => setRole("parent")}
-                        className={`min-h-11 cursor-pointer rounded-xl border-2 px-3 py-2 text-xs font-bold ${
+                        className={`h-11 cursor-pointer rounded-xl border-2 px-3 text-xs font-bold ${
                           role === "parent"
                             ? "border-parent-navy bg-parent-navy text-white"
                             : "border-[#CBD5E1] bg-[#F8FAFC] text-slate-ink"
@@ -417,7 +518,7 @@ export default function RegisterPage() {
                       <button
                         type="button"
                         onClick={() => setRole("educator")}
-                        className={`min-h-11 cursor-pointer rounded-xl border-2 px-3 py-2 text-xs font-bold ${
+                        className={`h-11 cursor-pointer rounded-xl border-2 px-3 text-xs font-bold ${
                           role === "educator"
                             ? "border-parent-navy bg-parent-navy text-white"
                             : "border-[#CBD5E1] bg-[#F8FAFC] text-slate-ink"
@@ -431,9 +532,9 @@ export default function RegisterPage() {
                   <div>
                     <label
                       htmlFor="reg-pin"
-                      className="block text-sm font-bold text-slate-ink"
+                      className="block whitespace-nowrap text-sm font-bold text-slate-ink"
                     >
-                      Mã khóa 4 số (Cổng Phụ huynh) *
+                      Mã khóa 4 số (PIN) *
                     </label>
                     <input
                       id="reg-pin"
@@ -461,7 +562,7 @@ export default function RegisterPage() {
                   <UserPlus className="h-5 w-5" />
                   <span>
                     {loading
-                      ? "Đang tạo tài khoản & gửi Email xác nhận..."
+                      ? "Đang gửi yêu cầu đăng ký lên máy chủ..."
                       : "Tạo Tài Khoản Đám Mây"}
                   </span>
                 </button>

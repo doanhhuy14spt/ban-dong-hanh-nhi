@@ -20,17 +20,38 @@ export function isSupabaseNetworkOrConfigError(rawMessage: string): boolean {
   );
 }
 
+function maskHostString(hostOrUrl?: string | null): string {
+  const trimmed = (hostOrUrl ?? "").trim();
+  if (!trimmed) {
+    return "(chưa có NEXT_PUBLIC_SUPABASE_URL)";
+  }
+  const normalized = /^https?:\/\//i.test(trimmed)
+    ? trimmed
+    : `https://${trimmed}`;
+  try {
+    const parsed = new URL(normalized);
+    const parts = parsed.hostname.split(".");
+    if (parts.length >= 3 && parts[0].length > 6) {
+      const ref = parts[0];
+      return `${parsed.protocol}//${ref.slice(0, 3)}***${ref.slice(-3)}.${parts
+        .slice(1)
+        .join(".")}`;
+    }
+    return `${parsed.protocol}//${parsed.host}`;
+  } catch {
+    return trimmed;
+  }
+}
+
 /**
- * Chuẩn hóa dòng mã lỗi kỹ thuật gốc (ẩn hoàn toàn JWT/API Key nếu có) kèm tên domain đang gọi
+ * Chuẩn hóa dòng mã lỗi kỹ thuật gốc (ẩn hoàn toàn JWT/API Key nếu có) kèm tên domain đang gọi (đã che ký tự giữa)
  * để dễ dàng phân biệt lỗi DNS, sai API Key, Rate Limit, Trigger DB hay thiếu biến môi trường.
  */
 export function formatSafeAuthTechnicalDetail(
   err: unknown,
   targetHost?: string | null
 ): string {
-  const hostDisplay = targetHost?.trim()
-    ? targetHost.trim()
-    : "(chưa có NEXT_PUBLIC_SUPABASE_URL trong bản build)";
+  const hostDisplay = maskHostString(targetHost);
 
   if (!err) {
     return `Domain gọi tới: ${hostDisplay}`;

@@ -56,10 +56,15 @@ export function ensureValidUuid(existingId?: string): string {
 export { translateSupabaseAuthError };
 
 interface ServerAuthApiResponse {
+  success?: boolean;
   ok: boolean;
+  needsEmailConfirmation?: boolean;
   needsEmailConfirm?: boolean;
   canUseLocalFallback?: boolean;
+  message?: string;
   error?: string;
+  friendlyError?: string;
+  details?: string;
   session?: {
     access_token: string;
     refresh_token: string;
@@ -352,66 +357,27 @@ export async function resendSignupConfirmationEmail(email: string): Promise<{
     };
   }
 
-  const supabase = getSupabaseBrowserClient();
-  const redirectUrl = getAuthRedirectUrl("/auth/callback");
+  const res = await callServerAuthRoute("/api/auth/resend", {
+    email: cleanEmail,
+    origin: typeof window !== "undefined" ? window.location.origin : undefined,
+  });
 
-  const fallbackViaServer = async () => {
-    const res = await callServerAuthRoute("/api/auth/resend", {
-      email: cleanEmail,
-      origin:
-        typeof window !== "undefined" ? window.location.origin : undefined,
-    });
-    if (!res.ok) {
-      return {
-        ok: false,
-        error:
-          res.error ??
-          "Chưa thể gửi lại Email xác nhận lúc này. Mời bạn thử lại sau ít phút.",
-      };
-    }
-    return {
-      ok: true,
-      message: `Đã gửi lại liên kết xác nhận tới ${cleanEmail}. Mời bạn kiểm tra Hộp thư đến và mục Spam/Quảng cáo nhé!`,
-    };
-  };
-
-  if (!supabase) {
-    return fallbackViaServer();
-  }
-
-  try {
-    const { error } = await supabase.auth.resend({
-      type: "signup",
-      email: cleanEmail,
-      options: {
-        emailRedirectTo: redirectUrl,
-      },
-    });
-
-    if (error) {
-      if (isSupabaseNetworkOrConfigError(error.message)) {
-        return fallbackViaServer();
-      }
-      return {
-        ok: false,
-        error: translateSupabaseAuthError(error.message),
-      };
-    }
-
-    return {
-      ok: true,
-      message: `Đã gửi lại liên kết xác nhận tới ${cleanEmail}. Mời bạn kiểm tra Hộp thư đến và mục Spam/Quảng cáo nhé!`,
-    };
-  } catch (err) {
-    const raw = err instanceof Error ? err.message : "Failed to fetch";
-    if (isSupabaseNetworkOrConfigError(raw)) {
-      return fallbackViaServer();
-    }
+  if (!res.ok && !res.success) {
     return {
       ok: false,
-      error: translateSupabaseAuthError(raw),
+      error:
+        res.friendlyError ??
+        res.error ??
+        "Chưa thể gửi lại Email xác nhận lúc này. Mời bạn thử lại sau ít phút.",
     };
   }
+
+  return {
+    ok: true,
+    message:
+      res.message ??
+      `Đã gửi lại liên kết xác nhận tới ${cleanEmail}. Mời bạn kiểm tra Hộp thư đến và mục Spam nhé!`,
+  };
 }
 
 export async function signInParentCloud(params: {
@@ -424,65 +390,39 @@ export async function signInParentCloud(params: {
   technicalDetail?: string;
 }> {
   const cleanEmail = params.email.trim().toLowerCase();
-  const targetHost = getSupabaseTargetHost();
-  const supabase = getSupabaseBrowserClient();
+  const serverRes = await callServerAuthRoute("/api/auth/login", {
+    email: cleanEmail,
+    password: params.password,
+  });
 
-  if (!supabase) {
-    const detail = `ENV_MISSING • Domain: ${targetHost || "(chưa có NEXT_PUBLIC_SUPABASE_URL)"}`;
-    console.error("[Supabase SignIn] Browser client not configured");
+  if (!serverRes.ok && !serverRes.success) {
     return {
       ok: false,
-      canUseLocalFallback: true,
+      canUseLocalFallback: serverRes.canUseLocalFallback ?? true,
       error:
-        "Bản triển khai hiện tại chưa nhận được biến môi trường NEXT_PUBLIC_SUPABASE_URL hoặc NEXT_PUBLIC_SUPABASE_ANON_KEY.",
-      technicalDetail: detail,
+        serverRes.friendlyError ??
+        serverRes.error ??
+        "Đăng nhập chưa thành công, mời bạn kiểm tra lại.",
+      technicalDetail: serverRes.details ?? serverRes.error,
     };
   }
 
-  try {
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email: cleanEmail,
-      password: params.password,
+  clearLocalFallbackAccount();
+  if (serverRes.profile) {
+    updateParentSettings({
+      fullName: serverRes.profile.fullName,
+      role: serverRes.profile.role,
+      pinCode: serverRes.profile.pinCode,
     });
-
-    if (error) {
-      console.error("[Supabase SignIn Error]", {
-        name: error.name,
-        status: error.status,
-        code: error.code,
-        message: error.message,
-        targetHost,
-      });
-
-      const lower = error.message.toLowerCase();
-      const canFallback =
-        isSupabaseNetworkOrConfigError(error.message) ||
-        lower.includes("email not confirmed") ||
-        lower.includes("invalid api key");
-      return {
-        ok: false,
-        canUseLocalFallback: canFallback,
-        error: translateSupabaseAuthError(error.message),
-        technicalDetail: formatSafeAuthTechnicalDetail(error, targetHost),
-      };
-    }
-
-    clearLocalFallbackAccount();
-    if (data.user) {
-      await getCloudAuthSession();
-    }
-    await pullCloudDataToLocalCache();
-    return { ok: true };
-  } catch (err) {
-    console.error("[Supabase SignIn Exception]", { err, targetHost });
-    const raw = err instanceof Error ? err.message : String(err);
-    return {
-      ok: false,
-      canUseLocalFallback: true,
-      error: translateSupabaseAuthError(raw),
-      technicalDetail: formatSafeAuthTechnicalDetail(err, targetHost),
-    };
   }
+
+  const supabase = getSupabaseBrowserClient();
+  if (serverRes.session && supabase) {
+    await supabase.auth.setSession(serverRes.session).catch(() => {});
+  }
+  await pullCloudDataToLocalCache().catch(() => {});
+
+  return { ok: true };
 }
 
 export async function signOutParentCloud(): Promise<void> {
