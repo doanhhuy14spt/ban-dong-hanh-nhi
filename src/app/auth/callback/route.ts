@@ -1,10 +1,42 @@
-import type { EmailOtpType } from "@supabase/supabase-js";
+import type { EmailOtpType, SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 
+async function syncConfirmedUserProfile(supabase: SupabaseClient): Promise<void> {
+  try {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return;
+
+    const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
+    const fullName =
+      typeof meta.full_name === "string" && meta.full_name.trim()
+        ? meta.full_name.trim()
+        : "Phụ huynh Đồng hành";
+    const role: "parent" | "educator" =
+      meta.role === "educator" ? "educator" : "parent";
+    const rawPin =
+      (typeof meta.parent_pin === "string" && meta.parent_pin) ||
+      (typeof meta.pin_code === "string" && meta.pin_code) ||
+      "1234";
+    const pinCode = /^\d{4}$/.test(rawPin) ? rawPin : "1234";
+
+    await supabase.from("profiles").upsert({
+      id: user.id,
+      full_name: fullName,
+      role,
+      pin_code: pinCode,
+    });
+  } catch {
+    // Bỏ qua nếu trigger DB đã tự khởi tạo hoặc bảng đang đồng bộ
+  }
+}
+
 /**
  * Cổng tiếp nhận liên kết xác nhận Email (hỗ trợ cả Token Hash OTP lẫn PKCE Code) từ Supabase Cloud:
- * Đổi mã một lần thành phiên đăng nhập bảo mật trong Cookie hoặc thông báo rõ ràng trên trang Đăng nhập.
+ * Đổi mã một lần thành phiên đăng nhập bảo mật trong Cookie, đồng bộ hồ sơ `profiles`,
+ * hoặc chuyển về trang Đăng nhập kèm thông báo xác nhận thành công.
  */
 export async function GET(request: NextRequest) {
   const requestUrl = new URL(request.url);
@@ -39,17 +71,19 @@ export async function GET(request: NextRequest) {
         loginUrl.searchParams.set("error", error.message);
         return NextResponse.redirect(loginUrl);
       }
+      await syncConfirmedUserProfile(supabase);
       return NextResponse.redirect(new URL(safeNext, requestUrl.origin));
     }
 
     if (code) {
       const { error } = await supabase.auth.exchangeCodeForSession(code);
       if (error) {
-        // Trường hợp mở liên kết xác nhận trên thiết bị khác trình duyệt lúc đăng ký (thiếu PKCE verifier)
+        // Trường hợp mở liên kết xác nhận trên thiết bị/trình duyệt khác lúc đăng ký (thiếu PKCE verifier)
         const loginUrl = new URL("/login", requestUrl.origin);
         loginUrl.searchParams.set("confirmed", "1");
         return NextResponse.redirect(loginUrl);
       }
+      await syncConfirmedUserProfile(supabase);
       return NextResponse.redirect(new URL(safeNext, requestUrl.origin));
     }
   } catch {

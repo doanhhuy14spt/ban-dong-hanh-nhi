@@ -12,6 +12,7 @@ import {
   Info,
   Laptop,
   LogIn,
+  RefreshCw,
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
@@ -19,6 +20,7 @@ import { grantParentPinUnlockSession } from "@/lib/auth/parent-pin-gate";
 import { isSupabaseConfigured } from "@/lib/supabase/client";
 import {
   getParentSettings,
+  resendSignupConfirmationEmail,
   saveLocalFallbackAccount,
   seedSampleMinhAnProfile,
   signInParentCloud,
@@ -50,6 +52,8 @@ export default function LoginPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [showLocalFallbackBtn, setShowLocalFallbackBtn] = useState(false);
+  const [showResendConfirmBtn, setShowResendConfirmBtn] = useState(false);
+  const [resendingConfirm, setResendingConfirm] = useState(false);
 
   useEffect(() => {
     const existingSettings = getParentSettings();
@@ -72,6 +76,10 @@ export default function LoginPage() {
       const params = new URLSearchParams(window.location.search);
       const errParam = params.get("error");
       const confirmedParam = params.get("confirmed");
+      const emailParam = params.get("email");
+      if (emailParam) {
+        setEmail(emailParam.trim());
+      }
       if (errParam) {
         setErrorMsg(translateSupabaseAuthError(errParam));
       } else if (confirmedParam) {
@@ -122,18 +130,39 @@ export default function LoginPage() {
     router.push("/parent/dashboard");
   };
 
+  const handleResendFromLogin = async () => {
+    if (!email.trim() || resendingConfirm) return;
+    setResendingConfirm(true);
+    const res = await resendSignupConfirmationEmail(email);
+    setResendingConfirm(false);
+    if (res.ok) {
+      setErrorMsg(null);
+      setShowResendConfirmBtn(false);
+      setInfoMsg(
+        res.message ??
+          `Đã gửi lại Email xác nhận tới ${email.trim()}. Mời bạn kiểm tra hộp thư đến hoặc mục Spam nhé!`
+      );
+    } else if (res.error) {
+      setErrorMsg(res.error);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     setInfoMsg(null);
+    setShowResendConfirmBtn(false);
     setLoading(true);
 
     try {
       const res = await signInParentCloud({ email, password });
       if (!res.ok) {
-        setErrorMsg(
-          res.error ?? "Email hoặc mật khẩu chưa chính xác. Mời bạn kiểm tra lại."
-        );
+        const errText =
+          res.error ?? "Email hoặc mật khẩu chưa chính xác. Mời bạn kiểm tra lại.";
+        setErrorMsg(errText);
+        if (errText.toLowerCase().includes("xác nhận email")) {
+          setShowResendConfirmBtn(true);
+        }
         if (res.canUseLocalFallback) {
           setShowLocalFallbackBtn(true);
         }
@@ -220,6 +249,24 @@ export default function LoginPage() {
           {errorMsg && (
             <div className="mt-5 space-y-3.5 rounded-2xl border border-[#FCD34D] bg-[#FFFBEB] p-4 text-sm font-semibold text-[#92400E]">
               <p>{errorMsg}</p>
+
+              {showResendConfirmBtn && email.trim() && (
+                <button
+                  type="button"
+                  onClick={handleResendFromLogin}
+                  disabled={resendingConfirm}
+                  className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-parent-navy bg-white px-4 py-2 text-xs font-bold text-parent-navy hover:bg-[#EFF6FF] disabled:opacity-55 sm:text-sm"
+                >
+                  <RefreshCw
+                    className={`h-4 w-4 ${resendingConfirm ? "animate-spin" : ""}`}
+                  />
+                  <span>
+                    {resendingConfirm
+                      ? "Đang gửi lại Email xác nhận..."
+                      : `Gửi lại Email xác nhận tới ${email.trim()}`}
+                  </span>
+                </button>
+              )}
 
               {showLocalFallbackBtn && (
                 <div className="space-y-3 rounded-xl border border-[#FDE68A] bg-white/90 p-3.5 text-slate-ink">

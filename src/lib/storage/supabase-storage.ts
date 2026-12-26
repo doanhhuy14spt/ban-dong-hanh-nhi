@@ -69,9 +69,9 @@ interface ServerAuthApiResponse {
 }
 
 async function callServerAuthRoute(
-  endpoint: "/api/auth/login" | "/api/auth/register",
+  endpoint: "/api/auth/login" | "/api/auth/register" | "/api/auth/resend",
   payload: Record<string, unknown>,
-  timeoutMs = 6000
+  timeoutMs = 8000
 ): Promise<ServerAuthApiResponse> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -297,6 +297,85 @@ export async function signUpParentCloud(params: {
     return {
       ok: false,
       canUseLocalFallback: true,
+      error: translateSupabaseAuthError(raw),
+    };
+  }
+}
+
+/**
+ * Gửi lại Email xác nhận đăng ký tài khoản Đám mây (`supabase.auth.resend({ type: "signup" })`)
+ * với cơ chế tự động fallback qua Server Route `/api/auth/resend`.
+ */
+export async function resendSignupConfirmationEmail(email: string): Promise<{
+  ok: boolean;
+  message?: string;
+  error?: string;
+}> {
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail || !cleanEmail.includes("@")) {
+    return {
+      ok: false,
+      error: "Địa chỉ Email chưa hợp lệ.",
+    };
+  }
+
+  const supabase = getSupabaseBrowserClient();
+  const redirectUrl = getAuthRedirectUrl("/auth/callback");
+
+  const fallbackViaServer = async () => {
+    const res = await callServerAuthRoute("/api/auth/resend", {
+      email: cleanEmail,
+      origin:
+        typeof window !== "undefined" ? window.location.origin : undefined,
+    });
+    if (!res.ok) {
+      return {
+        ok: false,
+        error:
+          res.error ??
+          "Chưa thể gửi lại Email xác nhận lúc này. Mời bạn thử lại sau ít phút.",
+      };
+    }
+    return {
+      ok: true,
+      message: `Đã gửi lại liên kết xác nhận tới ${cleanEmail}. Mời bạn kiểm tra Hộp thư đến và mục Spam/Quảng cáo nhé!`,
+    };
+  };
+
+  if (!supabase) {
+    return fallbackViaServer();
+  }
+
+  try {
+    const { error } = await supabase.auth.resend({
+      type: "signup",
+      email: cleanEmail,
+      options: {
+        emailRedirectTo: redirectUrl,
+      },
+    });
+
+    if (error) {
+      if (isSupabaseNetworkOrConfigError(error.message)) {
+        return fallbackViaServer();
+      }
+      return {
+        ok: false,
+        error: translateSupabaseAuthError(error.message),
+      };
+    }
+
+    return {
+      ok: true,
+      message: `Đã gửi lại liên kết xác nhận tới ${cleanEmail}. Mời bạn kiểm tra Hộp thư đến và mục Spam/Quảng cáo nhé!`,
+    };
+  } catch (err) {
+    const raw = err instanceof Error ? err.message : "Failed to fetch";
+    if (isSupabaseNetworkOrConfigError(raw)) {
+      return fallbackViaServer();
+    }
+    return {
+      ok: false,
       error: translateSupabaseAuthError(raw),
     };
   }

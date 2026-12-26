@@ -8,12 +8,30 @@ import {
 
 /**
  * Next.js 16 Proxy (thay thế middleware.ts đã deprecated):
- * Làm mới phiên Cookie của Supabase Auth an toàn với URL/Key đã làm sạch và timeout ngắn 3.5 giây.
+ * 1. Tự động chuyển tiếp `/?code=...` hoặc `/?token_hash=...&type=...` về `/auth/callback`
+ *    khi người dùng bấm liên kết xác nhận Email mà Supabase fallback về Site URL gốc.
+ * 2. Làm mới phiên Cookie của Supabase Auth an toàn với URL/Key đã làm sạch và timeout ngắn 3.5 giây.
  */
 export async function proxy(request: NextRequest) {
+  const { pathname, searchParams } = request.nextUrl;
+
+  if (
+    pathname === "/" &&
+    (searchParams.has("code") ||
+      (searchParams.has("token_hash") && searchParams.has("type")))
+  ) {
+    const callbackUrl = request.nextUrl.clone();
+    callbackUrl.pathname = "/auth/callback";
+    return NextResponse.redirect(callbackUrl);
+  }
+
   let supabaseResponse = NextResponse.next({
     request,
   });
+
+  if (pathname === "/") {
+    return supabaseResponse;
+  }
 
   const url = getCleanSupabaseUrl();
   const anonKey = getCleanSupabaseAnonKey();
@@ -59,5 +77,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/parent/:path*", "/login", "/register"],
+  matcher: ["/", "/parent/:path*", "/login", "/register"],
 };

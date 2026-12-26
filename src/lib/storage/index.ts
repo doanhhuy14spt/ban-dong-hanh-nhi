@@ -53,6 +53,7 @@ export {
   getCloudAuthSession,
   pullCloudDataToLocalCache,
   pushLocalDataToSupabaseCloud,
+  resendSignupConfirmationEmail,
   signInParentCloud,
   signOutParentCloud,
   signUpParentCloud,
