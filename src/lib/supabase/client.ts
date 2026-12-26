@@ -13,8 +13,8 @@ const PLACEHOLDER_PATTERNS = [
 
 /**
  * Làm sạch chuỗi biến môi trường:
- * - Xóa khoảng trắng thừa, ký tự ẩn Unicode (zero-width / BOM), ký tự xuống dòng (\r, \n) và dấu `;` dán dư.
- * - Gỡ bỏ dấu nháy kép `"` hoặc nháy đơn `'` bọc hai đầu khi người dùng copy-paste lên Vercel.
+ * - Xóa khoảng trắng thừa (.trim()), ký tự ẩn Unicode (zero-width / BOM), xuống dòng (\r, \n) và dấu `;` dán dư.
+ * - Gỡ bỏ dấu nháy kép `"` hoặc nháy đơn `'` bọc hai đầu khi copy-paste lên Vercel.
  */
 export function sanitizeEnvValue(raw?: string | null): string {
   if (!raw) return "";
@@ -40,8 +40,7 @@ function hasPlaceholderToken(val: string): boolean {
 }
 
 /**
- * Giải mã an toàn trường `ref` (mã dự án 20 ký tự) từ JWT `NEXT_PUBLIC_SUPABASE_ANON_KEY` (nếu là định dạng JWT chuẩn của Supabase).
- * Dùng để tự phục hồi URL nếu thiếu hoặc phát hiện lệch cặp URL <-> Anon Key giữa hai dự án khác nhau.
+ * Giải mã trường `ref` (mã dự án) từ JWT `NEXT_PUBLIC_SUPABASE_ANON_KEY` phục vụ chẩn đoán lệch URL <-> Key.
  */
 export function extractProjectRefFromSupabaseJwt(anonKey: string): string | null {
   if (!anonKey || !anonKey.startsWith("eyJ")) return null;
@@ -73,39 +72,14 @@ export function extractProjectRefFromSupabaseJwt(anonKey: string): string | null
 }
 
 /**
- * Đọc và chuẩn hóa Anon Public Key (hoặc Publishable Key `sb_publishable_...`) của Supabase.
- * Tuyệt đối không gắn giá trị giả nếu biến môi trường chưa tồn tại.
- */
-export function getCleanSupabaseAnonKey(): string {
-  const rawPublic = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  const rawServer = process.env.SUPABASE_ANON_KEY;
-  const key = sanitizeEnvValue(rawPublic) || sanitizeEnvValue(rawServer);
-
-  if (!key || key.length < 20 || hasPlaceholderToken(key)) {
-    return "";
-  }
-  return key;
-}
-
-/**
- * Đọc và chuẩn hóa URL của Supabase:
- * - Trim sạch khoảng trắng thừa, tự động bổ sung `https://` nếu người dùng dán thiếu giao thức.
- * - Cắt bỏ hậu tố đường dẫn thừa (như `/rest/v1`, `/auth/v1`) để luôn trả về Origin gốc `https://<project-ref>.supabase.co`.
- * - Nếu biến URL bị bỏ trống nhưng `NEXT_PUBLIC_SUPABASE_ANON_KEY` là JWT hợp lệ của Supabase, tự suy ra `https://<ref>.supabase.co`.
+ * Đọc tĩnh `process.env.NEXT_PUBLIC_SUPABASE_URL` theo đúng quy chuẩn Next.js Client Bundle.
+ * Tuyệt đối không dùng dynamic access `process.env[key]` và không fallback về URL giả / URL cũ.
  */
 export function getCleanSupabaseUrl(): string {
-  // Bắt buộc truy cập tĩnh process.env.NEXT_PUBLIC_* để Next.js nhúng vào Client Bundle
-  const rawPublic = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const rawServer = process.env.SUPABASE_URL;
-  let url = sanitizeEnvValue(rawPublic) || sanitizeEnvValue(rawServer);
+  const rawUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  let url = sanitizeEnvValue(rawUrl);
 
   if (!url || hasPlaceholderToken(url)) {
-    const derivedRef = extractProjectRefFromSupabaseJwt(
-      getCleanSupabaseAnonKey()
-    );
-    if (derivedRef) {
-      return `https://${derivedRef}.supabase.co`;
-    }
     return "";
   }
 
@@ -130,6 +104,32 @@ export function getCleanSupabaseUrl(): string {
     return `${parsed.protocol}//${parsed.host}`;
   } catch {
     return "";
+  }
+}
+
+/**
+ * Đọc tĩnh `process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY` theo đúng quy chuẩn Next.js Client Bundle.
+ */
+export function getCleanSupabaseAnonKey(): string {
+  const rawKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const key = sanitizeEnvValue(rawKey);
+
+  if (!key || key.length < 20 || hasPlaceholderToken(key)) {
+    return "";
+  }
+  return key;
+}
+
+/**
+ * Trả về tên host Supabase đang được cấu hình (ẩn hoàn toàn khóa bảo mật) để hiển thị trong dòng chẩn đoán kỹ thuật.
+ */
+export function getSupabaseTargetHost(): string {
+  const url = getCleanSupabaseUrl();
+  if (!url) return "";
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
   }
 }
 
@@ -162,8 +162,7 @@ export function getSupabaseProjectMismatchInfo(): {
 }
 
 /**
- * Sinh URL callback xác thực linh hoạt theo tên miền thực tế (Vercel Production, Preview hoặc Local),
- * tuyệt đối không gán cứng `http://localhost:3000`.
+ * Sinh URL callback xác thực linh hoạt theo tên miền thực tế (Vercel Production, Preview hoặc Local).
  */
 export function getAuthRedirectUrl(
   callbackPath = "/auth/callback",
@@ -196,11 +195,10 @@ export function isSupabaseConfigured(): boolean {
 }
 
 /**
- * Bọc `fetch` với giới hạn thời gian an toàn (mặc định 8 giây) để người dùng không bị treo màn hình
- * khi dự án Supabase Cloud tạm nghỉ (Paused) hoặc mạng chập chờn.
+ * Fetch có giới hạn thời gian dùng riêng cho Server / Proxy (tránh treo SSR khi DB tạm nghỉ).
  */
 export function createSupabaseFetchWithTimeout(
-  timeoutMs = 8000
+  timeoutMs = 6000
 ): typeof fetch {
   return async (input: RequestInfo | URL, init?: RequestInit) => {
     const controller = new AbortController();
@@ -218,7 +216,7 @@ export function createSupabaseFetchWithTimeout(
     }
 
     const timer = setTimeout(() => {
-      controller.abort(new Error("SUPABASE_FETCH_TIMEOUT"));
+      controller.abort();
     }, timeoutMs);
 
     try {
@@ -237,7 +235,8 @@ let browserClient: SupabaseClient | null = null;
 let cachedClientKey = "";
 
 /**
- * Khởi tạo Supabase Client phía trình duyệt với URL & Key đã làm sạch.
+ * Khởi tạo Supabase Browser Client chuẩn `@supabase/ssr` dùng `fetch` gốc của trình duyệt
+ * (không bọc custom fetch wrapper ở phía client để tránh làm sai lệch CORS / Request headers / mã lỗi gốc).
  */
 export function getSupabaseBrowserClient(): SupabaseClient | null {
   const url = getCleanSupabaseUrl();
@@ -248,11 +247,7 @@ export function getSupabaseBrowserClient(): SupabaseClient | null {
 
   const compositeKey = `${url}::${anonKey.slice(0, 20)}`;
   if (!browserClient || cachedClientKey !== compositeKey) {
-    browserClient = createBrowserClient(url, anonKey, {
-      global: {
-        fetch: createSupabaseFetchWithTimeout(8000),
-      },
-    });
+    browserClient = createBrowserClient(url, anonKey);
     cachedClientKey = compositeKey;
   }
   return browserClient;

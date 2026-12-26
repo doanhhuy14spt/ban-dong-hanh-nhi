@@ -8,16 +8,17 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
-  Info,
   Laptop,
   LogIn,
   MailCheck,
   RefreshCw,
   Sparkles,
+  Terminal,
   UserPlus,
 } from "lucide-react";
 import { grantParentPinUnlockSession } from "@/lib/auth/parent-pin-gate";
-import { isSupabaseConfigured } from "@/lib/supabase/client";
+import { formatSafeAuthTechnicalDetail } from "@/lib/supabase/auth-errors";
+import { getSupabaseTargetHost } from "@/lib/supabase/client";
 import {
   resendSignupConfirmationEmail,
   saveLocalFallbackAccount,
@@ -26,19 +27,8 @@ import {
   translateSupabaseAuthError,
 } from "@/lib/storage";
 
-interface AuthHealthPayload {
-  envConfigured?: boolean;
-  supabaseReachable?: boolean;
-  errorCode?: string | null;
-  supabaseHost?: string | null;
-  statusMessage?: string;
-}
-
 export default function RegisterPage() {
   const router = useRouter();
-  const [configured, setConfigured] = useState(true);
-  const [cloudReachable, setCloudReachable] = useState(true);
-  const [cloudHealthNote, setCloudHealthNote] = useState<string | null>(null);
 
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -49,6 +39,7 @@ export default function RegisterPage() {
 
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [technicalError, setTechnicalError] = useState<string | null>(null);
   const [showLocalFallbackBtn, setShowLocalFallbackBtn] = useState(false);
 
   // Trạng thái màn hình chờ xác nhận Email sau khi đăng ký thành công
@@ -61,33 +52,6 @@ export default function RegisterPage() {
     ok: boolean;
     text: string;
   } | null>(null);
-
-  useEffect(() => {
-    const hasKeys = isSupabaseConfigured();
-    setConfigured(hasKeys);
-    if (!hasKeys) {
-      setShowLocalFallbackBtn(true);
-    }
-
-    fetch("/api/health/auth", { cache: "no-store" })
-      .then((r) => r.json() as Promise<AuthHealthPayload>)
-      .then((health) => {
-        if (!health.envConfigured || !health.supabaseReachable) {
-          setCloudReachable(false);
-          setShowLocalFallbackBtn(true);
-          if (health.statusMessage) {
-            setCloudHealthNote(health.statusMessage);
-          }
-        } else {
-          setConfigured(true);
-          setCloudReachable(true);
-          setCloudHealthNote(null);
-        }
-      })
-      .catch(() => {
-        // Không báo lỗi giả nếu yêu cầu kiểm tra nền tạm thời bị ngắt
-      });
-  }, []);
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -115,6 +79,7 @@ export default function RegisterPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    setTechnicalError(null);
     setResendFeedback(null);
 
     const cleanEmail = email.trim().toLowerCase();
@@ -143,6 +108,7 @@ export default function RegisterPage() {
     setLoading(true);
 
     try {
+      // Gọi trực tiếp supabase.auth.signUp() không qua bước pre-ping thủ công
       const res = await signUpParentCloud({
         email: cleanEmail,
         password,
@@ -153,6 +119,7 @@ export default function RegisterPage() {
 
       if (!res.ok) {
         setErrorMsg(res.error ?? "Đăng ký chưa thành công, mời bạn thử lại.");
+        setTechnicalError(res.technicalDetail ?? null);
         if (res.canUseLocalFallback) {
           setShowLocalFallbackBtn(true);
         }
@@ -168,8 +135,12 @@ export default function RegisterPage() {
       grantParentPinUnlockSession();
       router.push("/parent/dashboard");
     } catch (err) {
-      const raw = err instanceof Error ? err.message : "Failed to fetch";
+      console.error("[RegisterPage SignUp Unexpected Error]", err);
+      const raw = err instanceof Error ? err.message : String(err);
       setErrorMsg(translateSupabaseAuthError(raw));
+      setTechnicalError(
+        formatSafeAuthTechnicalDetail(err, getSupabaseTargetHost())
+      );
       setShowLocalFallbackBtn(true);
     } finally {
       setLoading(false);
@@ -326,31 +297,10 @@ export default function RegisterPage() {
                 </div>
               </div>
 
-              {(!configured || !cloudReachable) && !errorMsg && (
-                <div className="mt-5 space-y-3 rounded-2xl border border-[#BAE6FD] bg-[#F0F9FF] p-4 text-sm leading-relaxed text-slate-ink">
-                  <div className="flex items-start gap-2.5">
-                    <Info className="mt-0.5 h-5 w-5 shrink-0 text-kid-primary" />
-                    <p className="text-[#475569]">
-                      {cloudHealthNote ??
-                        "Đám mây Supabase hiện chưa cấu hình hoặc đang tạm nghỉ. Bạn có thể điền Họ tên, Vai trò, Mã khóa 4 số ở dưới rồi bấm nút lưu trực tiếp trên thiết bị này!"}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleContinueWithLocalProfile}
-                    className="inline-flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-calm-teal px-4 py-2.5 text-xs font-bold text-white shadow-2xs hover:bg-[#0F766E] sm:text-sm"
-                  >
-                    <Laptop className="h-4 w-4 shrink-0" />
-                    <span>
-                      Tiếp tục với Hồ sơ Lưu trên thiết bị này (Tự đồng bộ khi Đám mây mở lại)
-                    </span>
-                  </button>
-                </div>
-              )}
-
               {errorMsg && (
                 <div className="mt-5 space-y-3 rounded-2xl border border-[#FCD34D] bg-[#FFFBEB] p-4 text-sm font-semibold text-[#92400E]">
                   <p>{errorMsg}</p>
+
                   {showLocalFallbackBtn && (
                     <button
                       type="button"
@@ -362,6 +312,13 @@ export default function RegisterPage() {
                         Tiếp tục với Hồ sơ Lưu trên thiết bị này (Tự đồng bộ khi Đám mây mở lại)
                       </span>
                     </button>
+                  )}
+
+                  {technicalError && (
+                    <div className="flex items-start gap-2 rounded-xl border border-[#FDE68A] bg-white/80 px-3 py-2 font-mono text-xs font-normal break-all text-[#78350F]">
+                      <Terminal className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#B45309]" />
+                      <span>Mã lỗi gốc: {technicalError}</span>
+                    </div>
                   )}
                 </div>
               )}

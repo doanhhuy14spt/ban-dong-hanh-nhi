@@ -1,10 +1,15 @@
 import {
+  formatSafeAuthTechnicalDetail,
   isSupabaseNetworkOrConfigError,
   translateSupabaseAuthError,
 } from "@/lib/supabase/auth-errors";
 import {
   getAuthRedirectUrl,
+  getCleanSupabaseAnonKey,
+  getCleanSupabaseUrl,
   getSupabaseBrowserClient,
+  getSupabaseProjectMismatchInfo,
+  getSupabaseTargetHost,
   isSupabaseConfigured,
 } from "@/lib/supabase/client";
 import {
@@ -183,6 +188,7 @@ export async function signUpParentCloud(params: {
   needsEmailConfirm?: boolean;
   canUseLocalFallback?: boolean;
   error?: string;
+  technicalDetail?: string;
 }> {
   const cleanEmail = params.email.trim().toLowerCase();
   const cleanName = params.fullName.trim() || "Phụ huynh Đồng hành";
@@ -195,72 +201,95 @@ export async function signUpParentCloud(params: {
     pinCode: cleanPin,
   });
 
-  const supabase = getSupabaseBrowserClient();
-  const redirectUrl = getAuthRedirectUrl("/auth/callback");
+  const cleanUrl = getCleanSupabaseUrl();
+  const cleanAnonKey = getCleanSupabaseAnonKey();
+  const targetHost = getSupabaseTargetHost();
+  const mismatch = getSupabaseProjectMismatchInfo();
 
-  const fallbackViaServer = async () => {
-    const serverRes = await callServerAuthRoute("/api/auth/register", {
-      email: cleanEmail,
-      password: params.password,
-      fullName: cleanName,
-      role: params.role,
-      pinCode: cleanPin,
-      origin:
-        typeof window !== "undefined" ? window.location.origin : undefined,
+  if (!cleanUrl || !cleanAnonKey) {
+    const missingVars: string[] = [];
+    if (!cleanUrl) missingVars.push("NEXT_PUBLIC_SUPABASE_URL");
+    if (!cleanAnonKey) missingVars.push("NEXT_PUBLIC_SUPABASE_ANON_KEY");
+    const detail = `ENV_MISSING: Thiếu biến [${missingVars.join(", ")}] trên client bundle (cần khai báo trên Vercel & Redeploy)`;
+    console.error("[Supabase SignUp] Missing environment variables:", {
+      hasUrl: Boolean(cleanUrl),
+      hasAnonKey: Boolean(cleanAnonKey),
     });
-
-    if (!serverRes.ok) {
-      return {
-        ok: false,
-        canUseLocalFallback: serverRes.canUseLocalFallback ?? true,
-        error:
-          serverRes.error ??
-          translateSupabaseAuthError("Failed to fetch"),
-      };
-    }
-
-    clearLocalFallbackAccount();
-    if (serverRes.session && supabase) {
-      await supabase.auth.setSession(serverRes.session).catch(() => {});
-      await pullCloudDataToLocalCache();
-    }
-
     return {
-      ok: true,
-      needsEmailConfirm: Boolean(serverRes.needsEmailConfirm),
+      ok: false,
+      canUseLocalFallback: true,
+      error:
+        "Bản triển khai hiện tại chưa nhận được biến môi trường NEXT_PUBLIC_SUPABASE_URL hoặc NEXT_PUBLIC_SUPABASE_ANON_KEY.",
+      technicalDetail: detail,
     };
-  };
-
-  if (!supabase) {
-    return fallbackViaServer();
   }
+
+  if (mismatch.hasMismatch) {
+    const detail = `PROJECT_MISMATCH: URL thuộc project "${mismatch.urlRef}" nhưng ANON_KEY thuộc project "${mismatch.keyRef}"`;
+    console.error("[Supabase SignUp] Project ref mismatch:", mismatch);
+    return {
+      ok: false,
+      canUseLocalFallback: true,
+      error:
+        "Biến NEXT_PUBLIC_SUPABASE_URL và NEXT_PUBLIC_SUPABASE_ANON_KEY đang thuộc 2 dự án Supabase khác nhau.",
+      technicalDetail: detail,
+    };
+  }
+
+  const supabase = getSupabaseBrowserClient();
+  if (!supabase) {
+    const detail = `CLIENT_INIT_FAILED • Domain: ${targetHost || "(trống)"}`;
+    console.error("[Supabase SignUp] Browser client initialization returned null");
+    return {
+      ok: false,
+      canUseLocalFallback: true,
+      error: "Không khởi tạo được Supabase Client từ cấu hình môi trường hiện tại.",
+      technicalDetail: detail,
+    };
+  }
+
+  const emailRedirectTo =
+    typeof window !== "undefined" && window.location?.origin
+      ? `${window.location.origin}/auth/callback`
+      : getAuthRedirectUrl("/auth/callback");
 
   try {
     const { data, error } = await supabase.auth.signUp({
       email: cleanEmail,
       password: params.password,
       options: {
-        emailRedirectTo: redirectUrl,
+        emailRedirectTo,
         data: {
           full_name: cleanName,
           role: params.role,
-          parent_pin: cleanPin,
           pin_code: cleanPin,
+          parent_pin: cleanPin,
         },
       },
     });
 
     if (error) {
-      if (isSupabaseNetworkOrConfigError(error.message)) {
-        return fallbackViaServer();
-      }
+      console.error("[Supabase SignUp Error]", {
+        name: error.name,
+        status: error.status,
+        code: error.code,
+        message: error.message,
+        targetHost,
+        emailRedirectTo,
+      });
+
       const lower = error.message.toLowerCase();
       const canFallback =
-        lower.includes("rate limit") || lower.includes("invalid api key");
+        isSupabaseNetworkOrConfigError(error.message) ||
+        lower.includes("rate limit") ||
+        lower.includes("invalid api key") ||
+        lower.includes("database error");
+
       return {
         ok: false,
         canUseLocalFallback: canFallback,
         error: translateSupabaseAuthError(error.message),
+        technicalDetail: formatSafeAuthTechnicalDetail(error, targetHost),
       };
     }
 
@@ -272,6 +301,7 @@ export async function signUpParentCloud(params: {
       return {
         ok: false,
         error: "Email này đã được đăng ký, mời bạn chuyển sang Đăng nhập.",
+        technicalDetail: `USER_ALREADY_EXISTS (identities=0) • Domain: ${targetHost}`,
       };
     }
 
@@ -290,14 +320,17 @@ export async function signUpParentCloud(params: {
 
     return { ok: true, needsEmailConfirm };
   } catch (err) {
-    const raw = err instanceof Error ? err.message : "Failed to fetch";
-    if (isSupabaseNetworkOrConfigError(raw)) {
-      return fallbackViaServer();
-    }
+    console.error("[Supabase SignUp Exception]", {
+      err,
+      targetHost,
+      emailRedirectTo,
+    });
+    const raw = err instanceof Error ? err.message : String(err);
     return {
       ok: false,
       canUseLocalFallback: true,
       error: translateSupabaseAuthError(raw),
+      technicalDetail: formatSafeAuthTechnicalDetail(err, targetHost),
     };
   }
 }
@@ -388,43 +421,22 @@ export async function signInParentCloud(params: {
   ok: boolean;
   canUseLocalFallback?: boolean;
   error?: string;
+  technicalDetail?: string;
 }> {
   const cleanEmail = params.email.trim().toLowerCase();
+  const targetHost = getSupabaseTargetHost();
   const supabase = getSupabaseBrowserClient();
 
-  const fallbackViaServer = async () => {
-    const serverRes = await callServerAuthRoute("/api/auth/login", {
-      email: cleanEmail,
-      password: params.password,
-    });
-
-    if (!serverRes.ok) {
-      return {
-        ok: false,
-        canUseLocalFallback: serverRes.canUseLocalFallback ?? true,
-        error:
-          serverRes.error ??
-          translateSupabaseAuthError("Failed to fetch"),
-      };
-    }
-
-    clearLocalFallbackAccount();
-    if (serverRes.profile) {
-      updateParentSettings({
-        fullName: serverRes.profile.fullName,
-        role: serverRes.profile.role,
-        pinCode: serverRes.profile.pinCode,
-      });
-    }
-    if (serverRes.session && supabase) {
-      await supabase.auth.setSession(serverRes.session).catch(() => {});
-    }
-    await pullCloudDataToLocalCache();
-    return { ok: true };
-  };
-
   if (!supabase) {
-    return fallbackViaServer();
+    const detail = `ENV_MISSING • Domain: ${targetHost || "(chưa có NEXT_PUBLIC_SUPABASE_URL)"}`;
+    console.error("[Supabase SignIn] Browser client not configured");
+    return {
+      ok: false,
+      canUseLocalFallback: true,
+      error:
+        "Bản triển khai hiện tại chưa nhận được biến môi trường NEXT_PUBLIC_SUPABASE_URL hoặc NEXT_PUBLIC_SUPABASE_ANON_KEY.",
+      technicalDetail: detail,
+    };
   }
 
   try {
@@ -434,17 +446,24 @@ export async function signInParentCloud(params: {
     });
 
     if (error) {
-      if (isSupabaseNetworkOrConfigError(error.message)) {
-        return fallbackViaServer();
-      }
+      console.error("[Supabase SignIn Error]", {
+        name: error.name,
+        status: error.status,
+        code: error.code,
+        message: error.message,
+        targetHost,
+      });
+
       const lower = error.message.toLowerCase();
       const canFallback =
+        isSupabaseNetworkOrConfigError(error.message) ||
         lower.includes("email not confirmed") ||
         lower.includes("invalid api key");
       return {
         ok: false,
         canUseLocalFallback: canFallback,
         error: translateSupabaseAuthError(error.message),
+        technicalDetail: formatSafeAuthTechnicalDetail(error, targetHost),
       };
     }
 
@@ -455,14 +474,13 @@ export async function signInParentCloud(params: {
     await pullCloudDataToLocalCache();
     return { ok: true };
   } catch (err) {
-    const raw = err instanceof Error ? err.message : "Failed to fetch";
-    if (isSupabaseNetworkOrConfigError(raw)) {
-      return fallbackViaServer();
-    }
+    console.error("[Supabase SignIn Exception]", { err, targetHost });
+    const raw = err instanceof Error ? err.message : String(err);
     return {
       ok: false,
       canUseLocalFallback: true,
       error: translateSupabaseAuthError(raw),
+      technicalDetail: formatSafeAuthTechnicalDetail(err, targetHost),
     };
   }
 }

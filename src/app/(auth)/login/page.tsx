@@ -9,15 +9,16 @@ import {
   Cloud,
   Eye,
   EyeOff,
-  Info,
   Laptop,
   LogIn,
   RefreshCw,
   ShieldCheck,
   Sparkles,
+  Terminal,
 } from "lucide-react";
 import { grantParentPinUnlockSession } from "@/lib/auth/parent-pin-gate";
-import { isSupabaseConfigured } from "@/lib/supabase/client";
+import { formatSafeAuthTechnicalDetail } from "@/lib/supabase/auth-errors";
+import { getSupabaseTargetHost } from "@/lib/supabase/client";
 import {
   getParentSettings,
   resendSignupConfirmationEmail,
@@ -27,17 +28,8 @@ import {
   translateSupabaseAuthError,
 } from "@/lib/storage";
 
-interface AuthHealthPayload {
-  envConfigured?: boolean;
-  supabaseReachable?: boolean;
-  statusMessage?: string;
-}
-
 export default function LoginPage() {
   const router = useRouter();
-  const [configured, setConfigured] = useState(true);
-  const [cloudReachable, setCloudReachable] = useState(true);
-  const [cloudHealthNote, setCloudHealthNote] = useState<string | null>(null);
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -50,6 +42,7 @@ export default function LoginPage() {
 
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [technicalError, setTechnicalError] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [showLocalFallbackBtn, setShowLocalFallbackBtn] = useState(false);
   const [showResendConfirmBtn, setShowResendConfirmBtn] = useState(false);
@@ -66,12 +59,6 @@ export default function LoginPage() {
     setLocalRole(existingSettings.role ?? "parent");
     setLocalPinCode(existingSettings.pinCode || "1234");
 
-    const hasClientKeys = isSupabaseConfigured();
-    setConfigured(hasClientKeys);
-    if (!hasClientKeys) {
-      setShowLocalFallbackBtn(true);
-    }
-
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       const errParam = params.get("error");
@@ -82,32 +69,18 @@ export default function LoginPage() {
       }
       if (errParam) {
         setErrorMsg(translateSupabaseAuthError(errParam));
+        setTechnicalError(
+          formatSafeAuthTechnicalDetail(
+            { message: errParam },
+            getSupabaseTargetHost()
+          )
+        );
       } else if (confirmedParam) {
         setInfoMsg(
           "Xác nhận Email hoàn tất! Mời bạn nhập Email và Mật khẩu bên dưới để bắt đầu sử dụng."
         );
       }
     }
-
-    // Kiểm tra ngầm trạng thái kết nối thực tế từ Server tới Supabase Auth (/api/health/auth)
-    fetch("/api/health/auth", { cache: "no-store" })
-      .then((r) => r.json() as Promise<AuthHealthPayload>)
-      .then((health) => {
-        if (!health.envConfigured || !health.supabaseReachable) {
-          setCloudReachable(false);
-          setShowLocalFallbackBtn(true);
-          if (health.statusMessage) {
-            setCloudHealthNote(health.statusMessage);
-          }
-        } else {
-          setConfigured(true);
-          setCloudReachable(true);
-          setCloudHealthNote(null);
-        }
-      })
-      .catch(() => {
-        // Bỏ qua nếu kiểm tra nền bị ngắt
-      });
   }, []);
 
   const handleContinueWithLocalProfile = () => {
@@ -137,6 +110,7 @@ export default function LoginPage() {
     setResendingConfirm(false);
     if (res.ok) {
       setErrorMsg(null);
+      setTechnicalError(null);
       setShowResendConfirmBtn(false);
       setInfoMsg(
         res.message ??
@@ -150,16 +124,20 @@ export default function LoginPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    setTechnicalError(null);
     setInfoMsg(null);
     setShowResendConfirmBtn(false);
     setLoading(true);
 
     try {
+      // Gọi trực tiếp supabase.auth.signInWithPassword() không qua bước pre-ping
       const res = await signInParentCloud({ email, password });
       if (!res.ok) {
         const errText =
-          res.error ?? "Email hoặc mật khẩu chưa chính xác. Mời bạn kiểm tra lại.";
+          res.error ??
+          "Email hoặc mật khẩu chưa chính xác. Mời bạn kiểm tra lại.";
         setErrorMsg(errText);
+        setTechnicalError(res.technicalDetail ?? null);
         if (errText.toLowerCase().includes("xác nhận email")) {
           setShowResendConfirmBtn(true);
         }
@@ -171,8 +149,12 @@ export default function LoginPage() {
       grantParentPinUnlockSession();
       router.push("/parent/dashboard");
     } catch (err) {
-      const raw = err instanceof Error ? err.message : "Failed to fetch";
+      console.error("[LoginPage SignIn Unexpected Error]", err);
+      const raw = err instanceof Error ? err.message : String(err);
       setErrorMsg(translateSupabaseAuthError(raw));
+      setTechnicalError(
+        formatSafeAuthTechnicalDetail(err, getSupabaseTargetHost())
+      );
       setShowLocalFallbackBtn(true);
     } finally {
       setLoading(false);
@@ -210,34 +192,6 @@ export default function LoginPage() {
               </p>
             </div>
           </div>
-
-          {(!configured || !cloudReachable) && !errorMsg && (
-            <div className="mt-5 space-y-3 rounded-2xl border border-[#BAE6FD] bg-[#F0F9FF] p-4 text-sm leading-relaxed text-slate-ink">
-              <div className="flex items-start gap-2.5">
-                <Info className="mt-0.5 h-5 w-5 shrink-0 text-kid-primary" />
-                <div>
-                  <p className="font-bold text-parent-navy">
-                    Thông báo trạng thái Đám mây Supabase:
-                  </p>
-                  <p className="mt-1 text-[#475569]">
-                    {cloudHealthNote ??
-                      "Đám mây Supabase hiện chưa cấu hình hoặc đang tạm nghỉ. Bạn có thể tiếp tục lưu hồ sơ trực tiếp trên thiết bị này ngay bên dưới!"}
-                  </p>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={handleContinueWithLocalProfile}
-                className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-calm-teal px-4 py-2.5 text-xs font-bold text-white shadow-2xs hover:bg-[#0F766E] sm:text-sm"
-              >
-                <Laptop className="h-4 w-4 shrink-0" />
-                <span>
-                  Tiếp tục với Hồ sơ Lưu trên thiết bị này (Tự đồng bộ khi Đám mây mở lại)
-                </span>
-              </button>
-            </div>
-          )}
 
           {infoMsg && (
             <div className="mt-5 flex items-start gap-2.5 rounded-2xl border border-[#5EEAD4] bg-[#F0FDFA] p-4 text-sm font-semibold text-[#115E59]">
@@ -313,13 +267,20 @@ export default function LoginPage() {
                   <button
                     type="button"
                     onClick={handleContinueWithLocalProfile}
-                    className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-calm-teal px-4 py-2.5 text-xs font-bold text-white shadow-2xs hover:bg-[#0F766E] sm:text-sm"
+                    className="inline-flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-calm-teal px-4 py-2.5 text-xs font-bold text-white shadow-2xs hover:bg-[#0F766E] sm:text-sm"
                   >
                     <Laptop className="h-4 w-4 shrink-0" />
                     <span>
                       Tiếp tục với Hồ sơ Lưu trên thiết bị này (Tự đồng bộ khi Đám mây mở lại)
                     </span>
                   </button>
+                </div>
+              )}
+
+              {technicalError && (
+                <div className="flex items-start gap-2 rounded-xl border border-[#FDE68A] bg-white/80 px-3 py-2 font-mono text-xs font-normal break-all text-[#78350F]">
+                  <Terminal className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#B45309]" />
+                  <span>Mã lỗi gốc: {technicalError}</span>
                 </div>
               )}
             </div>
@@ -368,7 +329,7 @@ export default function LoginPage() {
                   type="button"
                   onClick={() => setShowPassword((v) => !v)}
                   aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
-                  className="absolute inset-y-0 right-2 inline-flex items-center justify-center rounded-xl px-2.5 text-slate-500 hover:text-parent-navy"
+                  className="absolute inset-y-0 right-2 inline-flex cursor-pointer items-center justify-center rounded-xl px-2.5 text-slate-500 hover:text-parent-navy"
                 >
                   {showPassword ? (
                     <EyeOff className="h-5 w-5" />
@@ -382,7 +343,7 @@ export default function LoginPage() {
             <button
               type="submit"
               disabled={loading}
-              className="inline-flex min-h-14 w-full items-center justify-center gap-2.5 rounded-2xl bg-parent-navy px-6 py-3.5 text-base font-bold text-white transition-colors hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex min-h-14 w-full cursor-pointer items-center justify-center gap-2.5 rounded-2xl bg-parent-navy px-6 py-3.5 text-base font-bold text-white transition-colors hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-50"
             >
               <LogIn className="h-5 w-5" />
               <span>
@@ -410,7 +371,7 @@ export default function LoginPage() {
           <button
             type="button"
             onClick={handleDemoQuickStart}
-            className="mt-3 inline-flex min-h-12 items-center gap-2 rounded-2xl bg-calm-teal px-6 py-2.5 text-sm font-bold text-white hover:bg-[#0F766E]"
+            className="mt-3 inline-flex min-h-12 cursor-pointer items-center gap-2 rounded-2xl bg-calm-teal px-6 py-2.5 text-sm font-bold text-white hover:bg-[#0F766E]"
           >
             <Sparkles className="h-4 w-4" />
             <span>Vào thẳng Chế độ Dùng thử (Hồ sơ Bé Minh An)</span>

@@ -21,27 +21,75 @@ export function isSupabaseNetworkOrConfigError(rawMessage: string): boolean {
 }
 
 /**
- * Việt hóa toàn diện và thân thiện mọi mã lỗi từ Supabase Auth & Fetch API,
- * tuyệt đối không để hiển thị chuỗi tiếng Anh thô `Failed to fetch` ra giao diện Phụ huynh / Giáo viên.
+ * Chuẩn hóa dòng mã lỗi kỹ thuật gốc (ẩn hoàn toàn JWT/API Key nếu có) kèm tên domain đang gọi
+ * để dễ dàng phân biệt lỗi DNS, sai API Key, Rate Limit, Trigger DB hay thiếu biến môi trường.
+ */
+export function formatSafeAuthTechnicalDetail(
+  err: unknown,
+  targetHost?: string | null
+): string {
+  const hostDisplay = targetHost?.trim()
+    ? targetHost.trim()
+    : "(chưa có NEXT_PUBLIC_SUPABASE_URL trong bản build)";
+
+  if (!err) {
+    return `Domain gọi tới: ${hostDisplay}`;
+  }
+
+  const errObj =
+    typeof err === "object"
+      ? (err as {
+          name?: string;
+          message?: string;
+          status?: number;
+          code?: string;
+        })
+      : { message: String(err) };
+
+  const segments: string[] = [];
+  if (errObj.name) segments.push(errObj.name);
+  if (typeof errObj.status === "number") segments.push(`status=${errObj.status}`);
+  if (errObj.code) segments.push(`code=${errObj.code}`);
+
+  const rawMsg = (errObj.message ?? String(err))
+    .replace(
+      /eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g,
+      "[REDACTED_KEY]"
+    )
+    .replace(/sb_(publishable|secret)_[A-Za-z0-9_-]+/g, "[REDACTED_KEY]")
+    .trim();
+
+  if (rawMsg) {
+    segments.push(rawMsg);
+  }
+
+  return `${segments.join(" | ")} • Domain: ${hostDisplay}`;
+}
+
+/**
+ * Việt hóa thân thiện mọi mã lỗi từ Supabase Auth & Fetch API cho Phụ huynh / Giáo viên.
  */
 export function translateSupabaseAuthError(rawMessage: string): string {
   const trimmed = (rawMessage || "").trim();
   const msg = trimmed.toLowerCase();
 
   if (!trimmed || isSupabaseNetworkOrConfigError(trimmed)) {
-    return "Không kết nối được tới Đám mây Supabase (có thể biến môi trường trên Vercel chưa khớp hoặc dự án Supabase đang ở trạng thái tạm nghỉ / Paused). Bạn có thể tiếp tục ngay với Hồ sơ Lưu trên thiết bị này bằng nút bên dưới!";
+    return "Không kết nối được tới máy chủ Supabase theo địa chỉ cấu hình hiện tại (vui lòng xem dòng chẩn đoán kỹ thuật bên dưới để kiểm tra tên miền dự án hoặc trạng thái Active trên Supabase Dashboard).";
   }
 
   if (msg.includes("invalid login credentials")) {
     return "Email hoặc mật khẩu chưa chính xác (lưu ý kiểm tra bộ gõ tiếng Việt khi nhập mật khẩu).";
   }
 
-  if (msg.includes("user already registered") || msg.includes("already been registered")) {
+  if (
+    msg.includes("user already registered") ||
+    msg.includes("already been registered")
+  ) {
     return "Email này đã được đăng ký, mời bạn chuyển sang Đăng nhập.";
   }
 
   if (msg.includes("email not confirmed")) {
-    return "Tài khoản cần xác nhận email (mời kiểm tra hộp thư đến / Spam) hoặc tắt yêu cầu Confirm Email trong Supabase Auth.";
+    return "Tài khoản cần xác nhận email (mời kiểm tra hộp thư đến / Spam) hoặc bấm gửi lại thư xác nhận.";
   }
 
   if (msg.includes("password should be at least")) {
@@ -56,20 +104,27 @@ export function translateSupabaseAuthError(rawMessage: string): string {
     msg.includes("email rate limit exceeded") ||
     msg.includes("over_email_send_rate_limit")
   ) {
-    return "Hệ thống gửi email xác nhận của Supabase đang tạm giới hạn số lượt. Bạn có thể tắt yêu cầu Confirm Email trong Supabase Auth hoặc tiếp tục ngay với Hồ sơ Lưu trên thiết bị này!";
+    return "Hệ thống gửi email mặc định của Supabase đang tạm giới hạn số lượt (Rate Limit). Bạn có thể đợi ít phút, cấu hình Custom SMTP, tắt Confirm Email trong Supabase Auth hoặc tiếp tục dùng ngay trên thiết bị này.";
   }
 
   if (msg.includes("invalid api key") || msg.includes("invalid jwt")) {
-    return "Khóa kết nối NEXT_PUBLIC_SUPABASE_ANON_KEY chưa chính xác hoặc bị dư ký tự lạ. Bạn có thể kiểm tra lại trên Vercel hoặc tiếp tục ngay với Hồ sơ Lưu trên thiết bị này!";
+    return "Khóa kết nối NEXT_PUBLIC_SUPABASE_ANON_KEY không hợp lệ hoặc không khớp với dự án trong NEXT_PUBLIC_SUPABASE_URL.";
   }
 
-  if (msg.includes("otp_expired") || msg.includes("email link is invalid or has expired")) {
+  if (msg.includes("database error saving new user")) {
+    return "Lỗi Trigger cơ sở dữ liệu khi khởi tạo hồ sơ người dùng mới (`Database error saving new user`). Hãy chạy lại file `supabase/schema.sql` trong Supabase SQL Editor.";
+  }
+
+  if (
+    msg.includes("otp_expired") ||
+    msg.includes("email link is invalid or has expired")
+  ) {
     return "Liên kết xác nhận Email đã hết hạn hoặc đã được sử dụng. Mời bạn đăng nhập trực tiếp.";
   }
 
   if (msg.includes("signup_disabled") || msg.includes("signups not allowed")) {
-    return "Chức năng đăng ký tài khoản mới trên Supabase đang tạm khóa.";
+    return "Chức năng đăng ký tài khoản mới trên Supabase đang bị tắt trong Authentication Settings.";
   }
 
-  return "Kết nối xác thực Đám mây chưa phản hồi như mong đợi. Mời bạn thử lại hoặc tiếp tục ngay với Hồ sơ Lưu trên thiết bị này.";
+  return `Yêu cầu xác thực Supabase trả về lỗi: ${trimmed}`;
 }
