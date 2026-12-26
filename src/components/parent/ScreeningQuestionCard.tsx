@@ -7,16 +7,29 @@ import type { AnswerScore, ScreeningQuestion } from "@/types";
 interface ScreeningQuestionCardProps {
   question: ScreeningQuestion;
   selectedScore: AnswerScore | undefined;
+  isHighlighted?: boolean;
   onSelect: (questionId: number, score: AnswerScore) => void;
 }
 
 export function ScreeningQuestionCard({
   question,
   selectedScore,
+  isHighlighted = false,
   onSelect,
 }: ScreeningQuestionCardProps) {
+  const isAnswered = typeof selectedScore === "number";
+
   return (
-    <article className="rounded-3xl border-2 border-[#E2E8F0] bg-white p-6 shadow-2xs transition-colors hover:border-[#CBD5E1]">
+    <article
+      id={`screening-question-${question.id}`}
+      className={`scroll-mt-24 rounded-3xl border-2 bg-white p-6 shadow-2xs transition-all ${
+        isHighlighted
+          ? "border-[#F59E0B] ring-4 ring-[#FEF3C7]"
+          : isAnswered
+            ? "border-[#BFDBFE] hover:border-[#93C5FD]"
+            : "border-[#E2E8F0] hover:border-[#CBD5E1]"
+      }`}
+    >
       <div className="flex items-start gap-3.5">
         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-parent-navy text-base font-bold text-white">
           {question.displayOrder}

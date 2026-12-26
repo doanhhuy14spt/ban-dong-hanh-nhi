@@ -21,6 +21,11 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+button:not(:disabled),
+[role="button"]:not([aria-disabled="true"]) {
+  cursor: pointer;
+}
+
 /* ============================================================================
    NỀN TRONG TRẺO & HỆ THỐNG NỔI KHỐI 3D MỀM MẠI (CLAYMORPHISM & TACTILE TOY UI)
    ============================================================================ */

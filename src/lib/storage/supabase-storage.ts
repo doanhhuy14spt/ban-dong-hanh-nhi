@@ -556,23 +556,26 @@ export async function pullCloudDataToLocalCache(): Promise<{
     })
   );
 
+  const latestLocal = loadDemoState();
+
   if (cloudChildren.length > 0) {
     const preservedActiveId =
-      local.parentSettings.activeChildId &&
-      cloudChildren.some((c) => c.id === local.parentSettings.activeChildId)
-        ? local.parentSettings.activeChildId
+      latestLocal.parentSettings.activeChildId &&
+      cloudChildren.some((c) => c.id === latestLocal.parentSettings.activeChildId)
+        ? latestLocal.parentSettings.activeChildId
         : cloudChildren[0].id;
 
     saveDemoState({
-      ...local,
+      ...latestLocal,
       cloudOwnerId: user.id,
       children: cloudChildren,
       assessments: cloudAssessments,
       gameSessions: cloudSessions,
       interactionEvents: cloudEvents,
       aiReports: cloudAiReports,
+      screeningDrafts: latestLocal.screeningDrafts,
       parentSettings: {
-        ...local.parentSettings,
+        ...latestLocal.parentSettings,
         activeChildId: preservedActiveId,
       },
     });
@@ -580,13 +583,13 @@ export async function pullCloudDataToLocalCache(): Promise<{
   }
 
   // Tài khoản Cloud mới chưa có dữ liệu, nhưng phụ huynh đã tạo hồ sơ ở chế độ Dùng thử -> Đồng bộ lên ngay!
-  if (!local.cloudOwnerId && local.children.length > 0) {
+  if (!latestLocal.cloudOwnerId && latestLocal.children.length > 0) {
     await pushLocalDataToSupabaseCloud();
-    return { synced: true, childrenCount: local.children.length };
+    return { synced: true, childrenCount: latestLocal.children.length };
   }
 
     saveDemoState({
-      ...local,
+      ...latestLocal,
       cloudOwnerId: user.id,
     });
 
