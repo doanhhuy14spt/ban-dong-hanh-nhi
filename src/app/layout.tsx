@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Be_Vietnam_Pro, Nunito } from "next/font/google";
+import { KidVoiceProvider } from "@/contexts/KidVoiceContext";
 import "./globals.css";
 
 const nunito = Nunito({
@@ -30,7 +31,7 @@ export default function RootLayout({
   return (
     <html lang="vi" className={`${nunito.variable} ${beVietnamPro.variable}`}>
       <body className="min-h-screen bg-parent-bg text-slate-ink antialiased">
-        {children}
+        <KidVoiceProvider>{children}</KidVoiceProvider>
       </body>
     </html>
   );

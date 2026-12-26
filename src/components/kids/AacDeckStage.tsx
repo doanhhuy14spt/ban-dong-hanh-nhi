@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { StationShell } from "@/components/kids/StationShell";
 import { Kid3DButton } from "@/components/kids/Kid3DButton";
+import { useSyncedAutoVoice } from "@/hooks/useKidVoiceover";
 import {
   AAC_CARDS_DATA,
   AAC_CATEGORY_TABS,
@@ -29,6 +30,11 @@ import {
   playSuperstarFanfare,
   playWarmCalmBell,
 } from "@/lib/speech/kidSfx";
+import {
+  CALM_AUDIO_PAUSE_EVENT,
+  speakVietnamese,
+  stopVietnameseSpeech,
+} from "@/lib/speech/tts";
 import {
   createUuid,
   ensureActiveChildForPlay,
@@ -48,7 +54,7 @@ const FUSION_STARS = Array.from({ length: 16 }, (_, i) => ({
 
 export function AacDeckStage() {
   const [ageMode, setAgeMode] = useState<AgeMode>("primary");
-  const [autoVoice, setAutoVoice] = useState(true);
+  const [autoVoice, toggleAutoVoice] = useSyncedAutoVoice();
   const [mode, setMode] = useState<AacMode>("DECK");
   const [voiceGender, setVoiceGender] = useState<ChildVoiceGender>("boy");
   const [selectedCat, setSelectedCat] = useState<
@@ -81,7 +87,6 @@ export function AacDeckStage() {
   const [rpWrongCount, setRpWrongCount] = useState(0);
   const [savedStars, setSavedStars] = useState(false);
 
-  const audioRef = useRef<HTMLAudioElement | null>(null);
   const karaokeTimerRef = useRef<number | null>(null);
   const timersRef = useRef<number[]>([]);
 
@@ -95,13 +100,7 @@ export function AacDeckStage() {
       window.clearInterval(karaokeTimerRef.current);
       karaokeTimerRef.current = null;
     }
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current = null;
-    }
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-    }
+    stopVietnameseSpeech();
     setIsSpeaking(false);
     setKaraokeWordIdx(-1);
   }, []);
@@ -118,7 +117,10 @@ export function AacDeckStage() {
         }
       }
     }
+    const onCalmPause = () => stopSpeech();
+    window.addEventListener(CALM_AUDIO_PAUSE_EVENT, onCalmPause);
     return () => {
+      window.removeEventListener(CALM_AUDIO_PAUSE_EVENT, onCalmPause);
       clearTimers();
       stopSpeech();
     };
@@ -130,89 +132,64 @@ export function AacDeckStage() {
       options?: {
         audioId?: string;
         slowKaraoke?: boolean;
+        userInitiated?: boolean;
         onDone?: () => void;
       }
     ) => {
       stopSpeech();
       const slow = Boolean(options?.slowKaraoke);
-      const rate = slow ? 0.76 : 0.95;
-      const pitch = voiceGender === "girl" ? 1.22 : 1.12;
+      const isManual = options?.userInitiated ?? true;
+      const rate = slow ? 0.78 : 0.94;
+      const pitch = voiceGender === "girl" ? 1.2 : 1.08;
       const words = text.trim().split(/\s+/).filter(Boolean);
 
-      const finish = () => {
-        if (karaokeTimerRef.current !== null) {
-          window.clearInterval(karaokeTimerRef.current);
-          karaokeTimerRef.current = null;
-        }
-        setIsSpeaking(false);
-        setKaraokeWordIdx(-1);
-        if (slow) {
-          setKaraokeEchoPrompt(true);
-        }
-        options?.onDone?.();
-      };
+      setIsSpeaking(true);
 
-      const runWebSpeech = () => {
-        if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-          finish();
-          return;
-        }
-        const utter = new SpeechSynthesisUtterance(text);
-        utter.lang = "vi-VN";
-        utter.rate = rate;
-        utter.pitch = pitch;
-
-        const voices = window.speechSynthesis.getVoices();
-        const viVoice = voices.find((v) =>
-          v.lang.toLowerCase().includes("vi")
-        );
-        if (viVoice) utter.voice = viVoice;
-
-        setIsSpeaking(true);
-        if (slow && words.length > 0) {
-          let idx = 0;
-          setKaraokeWordIdx(0);
-          karaokeTimerRef.current = window.setInterval(() => {
-            idx += 1;
-            if (idx >= words.length) {
+      speakVietnamese(text, {
+        userInitiated: isManual,
+        force: true,
+        rate,
+        pitch,
+        onStart: () => {
+          setIsSpeaking(true);
+          if (slow && words.length > 0) {
+            let idx = 0;
+            setKaraokeWordIdx(0);
+            karaokeTimerRef.current = window.setInterval(() => {
+              idx += 1;
+              if (idx >= words.length) {
+                if (karaokeTimerRef.current !== null) {
+                  window.clearInterval(karaokeTimerRef.current);
+                  karaokeTimerRef.current = null;
+                }
+                return;
+              }
+              setKaraokeWordIdx(idx);
+            }, 390);
+          }
+        },
+        onBoundaryWord: slow
+          ? (wIdx) => {
               if (karaokeTimerRef.current !== null) {
                 window.clearInterval(karaokeTimerRef.current);
                 karaokeTimerRef.current = null;
               }
-              return;
+              setKaraokeWordIdx(Math.min(words.length - 1, Math.max(0, wIdx)));
             }
-            setKaraokeWordIdx(idx);
-          }, 390);
-        }
-
-        utter.onend = finish;
-        utter.onerror = finish;
-        window.speechSynthesis.speak(utter);
-      };
-
-      if (typeof window !== "undefined" && options?.audioId && !slow) {
-        const audio = new Audio(
-          `/audio/aac/${options.audioId}-${voiceGender}.mp3`
-        );
-        audioRef.current = audio;
-        let fellBack = false;
-        audio.onplay = () => setIsSpeaking(true);
-        audio.onended = finish;
-        audio.onerror = () => {
-          if (fellBack) return;
-          fellBack = true;
-          audioRef.current = null;
-          runWebSpeech();
-        };
-        audio.play().catch(() => {
-          if (fellBack) return;
-          fellBack = true;
-          audioRef.current = null;
-          runWebSpeech();
-        });
-      } else {
-        runWebSpeech();
-      }
+          : undefined,
+        onEnd: () => {
+          if (karaokeTimerRef.current !== null) {
+            window.clearInterval(karaokeTimerRef.current);
+            karaokeTimerRef.current = null;
+          }
+          setIsSpeaking(false);
+          setKaraokeWordIdx(-1);
+          if (slow) {
+            setKaraokeEchoPrompt(true);
+          }
+          options?.onDone?.();
+        },
+      });
     },
     [stopSpeech, voiceGender]
   );
@@ -270,7 +247,7 @@ export function AacDeckStage() {
       timersRef.current.push(id);
       setRpFeedback(currentScenario.gentleHint);
       if (autoVoice) {
-        speakPhrase(currentScenario.gentleHint);
+        speakPhrase(currentScenario.gentleHint, { userInitiated: false });
       }
     }
   };
@@ -282,7 +259,9 @@ export function AacDeckStage() {
       const next = rpIndex + 1;
       setRpIndex(next);
       if (autoVoice) {
-        speakPhrase(AAC_ROLEPLAY_SCENARIOS[next].prompt);
+        speakPhrase(AAC_ROLEPLAY_SCENARIOS[next].prompt, {
+          userInitiated: false,
+        });
       }
     } else {
       playSuperstarFanfare();
@@ -336,7 +315,7 @@ export function AacDeckStage() {
       autoVoice={autoVoice}
       onAutoVoiceToggle={() => {
         stopSpeech();
-        setAutoVoice((v) => !v);
+        toggleAutoVoice();
       }}
       rightSlot={
         <div className="inline-flex rounded-2xl border-2 border-sky-200 bg-sky-50 p-0.5">
@@ -435,7 +414,9 @@ export function AacDeckStage() {
                   setRpWrongCount(0);
                   setRpFeedback("");
                   if (autoVoice) {
-                    speakPhrase(AAC_ROLEPLAY_SCENARIOS[0].prompt);
+                    speakPhrase(AAC_ROLEPLAY_SCENARIOS[0].prompt, {
+                      userInitiated: false,
+                    });
                   }
                 }}
                 className={`inline-flex items-center gap-1.5 rounded-2xl border-2 px-3.5 py-2 text-xs font-extrabold sm:text-sm ${

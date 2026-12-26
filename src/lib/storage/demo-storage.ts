@@ -3,6 +3,7 @@ import type {
   AgeGroup,
   AiReportRecord,
   AnswerScore,
+  AuthUserSession,
   ChildProfile,
   DemoDatabaseState,
   EmotionThermometerLevel,
@@ -40,6 +41,7 @@ export function createUuid(): string {
 const DEFAULT_STATE: DemoDatabaseState = {
   version: 2,
   cloudOwnerId: null,
+  localAccount: null,
   parentSettings: {
     fullName: "Phụ huynh Đồng hành",
     role: "parent",
@@ -93,6 +95,7 @@ export function loadDemoState(): DemoDatabaseState {
     return {
       version: 2,
       cloudOwnerId: parsed.cloudOwnerId ?? null,
+      localAccount: parsed.localAccount ?? null,
       parentSettings: {
         ...DEFAULT_STATE.parentSettings,
         ...(parsed.parentSettings ?? {}),
@@ -172,6 +175,59 @@ export function updateSensoryPreferences(
 
 export function getParentSettings(): ParentSettings {
   return loadDemoState().parentSettings;
+}
+
+export function saveLocalFallbackAccount(params: {
+  email: string;
+  fullName?: string;
+  role?: "parent" | "educator";
+  pinCode?: string;
+}): AuthUserSession {
+  const state = loadDemoState();
+  const cleanEmail = params.email.trim().toLowerCase() || "phuhuynh@local.app";
+  const cleanName =
+    params.fullName?.trim() ||
+    state.parentSettings.fullName ||
+    cleanEmail.split("@")[0] ||
+    "Phụ huynh Đồng hành";
+  const cleanRole = params.role ?? state.parentSettings.role ?? "parent";
+  const cleanPin =
+    params.pinCode && /^\d{4}$/.test(params.pinCode)
+      ? params.pinCode
+      : /^\d{4}$/.test(state.parentSettings.pinCode)
+        ? state.parentSettings.pinCode
+        : "1234";
+
+  const session: AuthUserSession = {
+    userId: state.localAccount?.userId ?? createUuid(),
+    email: cleanEmail,
+    fullName: cleanName,
+    role: cleanRole,
+    pinCode: cleanPin,
+    isLocalFallback: true,
+  };
+
+  saveDemoState({
+    ...state,
+    localAccount: session,
+    parentSettings: {
+      ...state.parentSettings,
+      fullName: cleanName,
+      role: cleanRole,
+      pinCode: cleanPin,
+    },
+  });
+
+  return session;
+}
+
+export function clearLocalFallbackAccount(): void {
+  const state = loadDemoState();
+  if (!state.localAccount) return;
+  saveDemoState({
+    ...state,
+    localAccount: null,
+  });
 }
 
 export function updateParentSettings(

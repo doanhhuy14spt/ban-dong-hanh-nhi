@@ -19,7 +19,10 @@ import {
   type BallPassChoice,
   type BallPassTopic,
 } from "@/data/ballPassStories";
-import { useKidVoiceover } from "@/hooks/useKidVoiceover";
+import {
+  useKidVoiceover,
+  useSyncedAutoVoice,
+} from "@/hooks/useKidVoiceover";
 import {
   playBallKick,
   playBushBoing,
@@ -74,7 +77,7 @@ const TURN_TRAIL_COLORS = ["#38BDF8", "#FBBF24", "#F472B6", "#34D399"];
 export function BallPassStage() {
   const [phase, setPhase] = useState<StagePhase>("select");
   const [ageMode, setAgeMode] = useState<AgeMode>("primary");
-  const [autoVoice, setAutoVoice] = useState(true);
+  const [autoVoice, toggleAutoVoice] = useSyncedAutoVoice();
   const [selectedTopic, setSelectedTopic] = useState<BallPassTopic>(
     BALL_PASS_TOPICS[0]
   );
@@ -482,7 +485,7 @@ export function BallPassStage() {
         autoVoice={autoVoice}
         onAutoVoiceToggle={() => {
           stop();
-          setAutoVoice((v) => !v);
+          toggleAutoVoice();
         }}
       >
         <section className="rounded-[30px] border-2 border-teal-200 border-b-[7px] bg-white/95 p-5 shadow-[0_14px_30px_-10px_rgba(20,184,166,0.2)] sm:p-7">
@@ -615,7 +618,7 @@ export function BallPassStage() {
         autoVoice={autoVoice}
         onAutoVoiceToggle={() => {
           stop();
-          setAutoVoice((v) => !v);
+          toggleAutoVoice();
         }}
       >
         <section className="mx-auto max-w-2xl rounded-[32px] border-2 border-amber-300 border-b-[8px] bg-gradient-to-b from-amber-50 via-white to-teal-50 p-6 text-center shadow-xl sm:p-9">
@@ -692,7 +695,7 @@ export function BallPassStage() {
         autoVoice={autoVoice}
         onAutoVoiceToggle={() => {
           stop();
-          setAutoVoice((v) => !v);
+          toggleAutoVoice();
         }}
         rightSlot={
           <button
@@ -822,7 +825,7 @@ export function BallPassStage() {
                     onClick={() =>
                       speak(currentDuoCard.parentPrompt, {
                         pitch: 1.0,
-                        force: true,
+                        userInitiated: true,
                       })
                     }
                     className="rounded-xl bg-amber-100 p-2 text-amber-800 hover:bg-amber-200"
@@ -892,7 +895,7 @@ export function BallPassStage() {
                     onClick={() =>
                       speak(currentDuoCard.kidPrompt, {
                         pitch: 1.15,
-                        force: true,
+                        userInitiated: true,
                       })
                     }
                     className="rounded-xl bg-amber-100 p-2 text-amber-800 hover:bg-amber-200"
@@ -942,7 +945,7 @@ export function BallPassStage() {
       autoVoice={autoVoice}
       onAutoVoiceToggle={() => {
         stop();
-        setAutoVoice((v) => !v);
+        toggleAutoVoice();
       }}
       rightSlot={
         <button
@@ -1144,7 +1147,7 @@ export function BallPassStage() {
           onClick={() =>
             speak(mascotMessage || currentTurn.puppyLine, {
               pitch: 1.08,
-              force: true,
+              userInitiated: true,
             })
           }
           className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border-2 border-amber-300 border-b-[4px] bg-amber-100 text-amber-800 active:translate-y-[2px]"
@@ -1213,7 +1216,7 @@ export function BallPassStage() {
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    speak(choice.text, { pitch: 1.15, force: true });
+                    speak(choice.text, { pitch: 1.15, userInitiated: true });
                   }}
                   aria-label={`Nghe thử câu: ${choice.text}`}
                   className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-300 bg-amber-50 text-amber-700 hover:bg-amber-100"

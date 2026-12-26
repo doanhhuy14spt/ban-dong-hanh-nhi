@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Droplets, Sparkles, Star } from "lucide-react";
+import { ArrowLeft, Droplets, Sparkles, Star, Volume2 } from "lucide-react";
 import {
   playGentleSuccessNote,
   playWaterDropSound,
@@ -310,9 +310,23 @@ export default function StarGardenPage() {
                       Mốc {item.milestoneStars} Sao
                     </span>
                   </div>
-                  <h3 className="mt-3 text-xl font-bold text-slate-ink">
-                    {item.name}
-                  </h3>
+                  <div className="mt-3 flex items-start justify-between gap-2">
+                    <h3 className="text-xl font-bold text-slate-ink">
+                      {item.name}
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        speakVietnamese(`${item.name}. ${item.storyText}`, {
+                          userInitiated: true,
+                        })
+                      }
+                      aria-label={`Nghe giới thiệu ${item.name}`}
+                      className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                    >
+                      <Volume2 className="h-5 w-5" />
+                    </button>
+                  </div>
                   <p className="mt-1.5 text-base leading-relaxed text-[#475569]">
                     {item.storyText}
                   </p>

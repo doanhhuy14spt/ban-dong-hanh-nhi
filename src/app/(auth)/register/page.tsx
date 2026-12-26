@@ -6,31 +6,80 @@ import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   CheckCircle2,
+  Eye,
+  EyeOff,
   Info,
+  Laptop,
   Sparkles,
   UserPlus,
 } from "lucide-react";
 import { isSupabaseConfigured } from "@/lib/supabase/client";
 import {
+  saveLocalFallbackAccount,
   seedSampleMinhAnProfile,
   signUpParentCloud,
+  translateSupabaseAuthError,
 } from "@/lib/storage";
+
+interface AuthHealthPayload {
+  envConfigured?: boolean;
+  supabaseReachable?: boolean;
+  statusMessage?: string;
+}
 
 export default function RegisterPage() {
   const router = useRouter();
-  const [configured, setConfigured] = useState(false);
+  const [configured, setConfigured] = useState(true);
+  const [cloudReachable, setCloudReachable] = useState(true);
+  const [cloudHealthNote, setCloudHealthNote] = useState<string | null>(null);
+
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [role, setRole] = useState<"parent" | "educator">("parent");
   const [pinCode, setPinCode] = useState("1234");
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [showLocalFallbackBtn, setShowLocalFallbackBtn] = useState(false);
 
   useEffect(() => {
-    setConfigured(isSupabaseConfigured());
+    const hasKeys = isSupabaseConfigured();
+    setConfigured(hasKeys);
+    if (!hasKeys) {
+      setShowLocalFallbackBtn(true);
+    }
+
+    fetch("/api/health/auth", { cache: "no-store" })
+      .then((r) => r.json() as Promise<AuthHealthPayload>)
+      .then((health) => {
+        if (!health.envConfigured || !health.supabaseReachable) {
+          setCloudReachable(false);
+          setShowLocalFallbackBtn(true);
+          if (health.statusMessage) {
+            setCloudHealthNote(health.statusMessage);
+          }
+        } else {
+          setConfigured(true);
+          setCloudReachable(true);
+          setCloudHealthNote(null);
+        }
+      })
+      .catch(() => {
+        // Bỏ qua nếu kiểm tra nền bị ngắt
+      });
   }, []);
+
+  const handleContinueWithLocalProfile = () => {
+    saveLocalFallbackAccount({
+      email: email.trim() || "phuhuynh@local.app",
+      fullName: fullName.trim() || "Phụ huynh Đồng hành",
+      role,
+      pinCode: /^\d{4}$/.test(pinCode) ? pinCode : "1234",
+    });
+    router.push("/parent/dashboard");
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -38,28 +87,39 @@ export default function RegisterPage() {
     setSuccessMsg(null);
     setLoading(true);
 
-    const res = await signUpParentCloud({
-      email,
-      password,
-      fullName,
-      role,
-      pinCode,
-    });
-    setLoading(false);
+    try {
+      const res = await signUpParentCloud({
+        email,
+        password,
+        fullName,
+        role,
+        pinCode,
+      });
 
-    if (!res.ok) {
-      setErrorMsg(res.error ?? "Đăng ký chưa thành công, mời bạn thử lại.");
-      return;
+      if (!res.ok) {
+        setErrorMsg(res.error ?? "Đăng ký chưa thành công, mời bạn thử lại.");
+        if (res.canUseLocalFallback) {
+          setShowLocalFallbackBtn(true);
+        }
+        return;
+      }
+
+      if (res.needsEmailConfirm) {
+        setSuccessMsg(
+          "Đăng ký thành công! Tài khoản cần xác nhận email (mời bạn mở hộp thư bấm xác nhận), hoặc bấm nút bên dưới để tiếp tục sử dụng ngay trên thiết bị này."
+        );
+        setShowLocalFallbackBtn(true);
+        return;
+      }
+
+      router.push("/parent/dashboard");
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : "Failed to fetch";
+      setErrorMsg(translateSupabaseAuthError(raw));
+      setShowLocalFallbackBtn(true);
+    } finally {
+      setLoading(false);
     }
-
-    if (res.needsEmailConfirm) {
-      setSuccessMsg(
-        "Đăng ký thành công! Mời bạn mở hộp thư email để bấm xác nhận tài khoản rồi đăng nhập nhé."
-      );
-      return;
-    }
-
-    router.push("/parent/dashboard");
   };
 
   return (
@@ -88,30 +148,62 @@ export default function RegisterPage() {
             </div>
           </div>
 
-          {!configured && (
-            <div className="mt-5 rounded-2xl border border-[#BAE6FD] bg-[#F0F9FF] p-4 text-sm leading-relaxed text-slate-ink">
+          {(!configured || !cloudReachable) && !errorMsg && !successMsg && (
+            <div className="mt-5 space-y-3 rounded-2xl border border-[#BAE6FD] bg-[#F0F9FF] p-4 text-sm leading-relaxed text-slate-ink">
               <div className="flex items-start gap-2.5">
                 <Info className="mt-0.5 h-5 w-5 shrink-0 text-kid-primary" />
                 <p className="text-[#475569]">
-                  Để kích hoạt đăng ký đám mây, bạn hãy chạy 2 tệp{" "}
-                  <code>supabase/schema.sql</code> và{" "}
-                  <code>supabase/seed.sql</code> trên Supabase rồi dán URL + Anon
-                  Key vào <code>.env.local</code> nhé!
+                  {cloudHealthNote ??
+                    "Đám mây Supabase hiện chưa cấu hình hoặc đang tạm nghỉ. Bạn có thể điền Họ tên, Vai trò, Mã khóa 4 số ở dưới rồi bấm nút lưu trực tiếp trên thiết bị này!"}
                 </p>
               </div>
+              <button
+                type="button"
+                onClick={handleContinueWithLocalProfile}
+                className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-calm-teal px-4 py-2.5 text-xs font-bold text-white shadow-2xs hover:bg-[#0F766E] sm:text-sm"
+              >
+                <Laptop className="h-4 w-4 shrink-0" />
+                <span>
+                  Tiếp tục với Hồ sơ Lưu trên thiết bị này (Tự đồng bộ khi Đám mây mở lại)
+                </span>
+              </button>
             </div>
           )}
 
           {errorMsg && (
-            <div className="mt-5 rounded-2xl border border-[#FCD34D] bg-[#FFFBEB] p-4 text-sm font-semibold text-[#92400E]">
-              {errorMsg}
+            <div className="mt-5 space-y-3 rounded-2xl border border-[#FCD34D] bg-[#FFFBEB] p-4 text-sm font-semibold text-[#92400E]">
+              <p>{errorMsg}</p>
+              {showLocalFallbackBtn && (
+                <button
+                  type="button"
+                  onClick={handleContinueWithLocalProfile}
+                  className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-calm-teal px-4 py-2.5 text-xs font-bold text-white shadow-2xs hover:bg-[#0F766E] sm:text-sm"
+                >
+                  <Laptop className="h-4 w-4 shrink-0" />
+                  <span>
+                    Tiếp tục với Hồ sơ Lưu trên thiết bị này (Tự đồng bộ khi Đám mây mở lại)
+                  </span>
+                </button>
+              )}
             </div>
           )}
 
           {successMsg && (
-            <div className="mt-5 flex items-start gap-2.5 rounded-2xl border border-[#5EEAD4] bg-[#F0FDFA] p-4 text-sm font-semibold text-[#115E59]">
-              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-calm-teal" />
-              <span>{successMsg}</span>
+            <div className="mt-5 space-y-3 rounded-2xl border border-[#5EEAD4] bg-[#F0FDFA] p-4 text-sm font-semibold text-[#115E59]">
+              <div className="flex items-start gap-2.5">
+                <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-calm-teal" />
+                <span>{successMsg}</span>
+              </div>
+              <button
+                type="button"
+                onClick={handleContinueWithLocalProfile}
+                className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-calm-teal px-4 py-2.5 text-xs font-bold text-white shadow-2xs hover:bg-[#0F766E] sm:text-sm"
+              >
+                <Laptop className="h-4 w-4 shrink-0" />
+                <span>
+                  Tiếp tục với Hồ sơ Lưu trên thiết bị này (Tự đồng bộ khi Đám mây mở lại)
+                </span>
+              </button>
             </div>
           )}
 
@@ -145,6 +237,7 @@ export default function RegisterPage() {
                 id="reg-email"
                 type="email"
                 required
+                autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="phuhuynh@example.com"
@@ -159,16 +252,31 @@ export default function RegisterPage() {
               >
                 Mật khẩu bảo mật (tối thiểu 6 ký tự) *
               </label>
-              <input
-                id="reg-password"
-                type="password"
-                required
-                minLength={6}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Nhập mật khẩu..."
-                className="mt-1.5 h-12 w-full rounded-2xl border-2 border-[#CBD5E1] bg-[#F8FAFC] px-4 text-base text-slate-ink focus:border-parent-navy focus:bg-white focus:outline-none"
-              />
+              <div className="relative mt-1.5">
+                <input
+                  id="reg-password"
+                  type={showPassword ? "text" : "password"}
+                  required
+                  minLength={6}
+                  autoComplete="new-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Nhập mật khẩu..."
+                  className="h-12 w-full rounded-2xl border-2 border-[#CBD5E1] bg-[#F8FAFC] pr-12 pl-4 text-base text-slate-ink focus:border-parent-navy focus:bg-white focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                  className="absolute inset-y-0 right-2 inline-flex items-center justify-center rounded-xl px-2.5 text-slate-500 hover:text-parent-navy"
+                >
+                  {showPassword ? (
+                    <EyeOff className="h-5 w-5" />
+                  ) : (
+                    <Eye className="h-5 w-5" />
+                  )}
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -225,11 +333,13 @@ export default function RegisterPage() {
 
             <button
               type="submit"
-              disabled={loading || !configured}
+              disabled={loading}
               className="inline-flex min-h-14 w-full items-center justify-center gap-2.5 rounded-2xl bg-parent-navy px-6 py-3.5 text-base font-bold text-white transition-colors hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-50"
             >
               <UserPlus className="h-5 w-5" />
-              <span>{loading ? "Đang tạo tài khoản..." : "Tạo Tài Khoản Đám Mây"}</span>
+              <span>
+                {loading ? "Đang kết nối Đám mây..." : "Tạo Tài Khoản Đám Mây"}
+              </span>
             </button>
           </form>
 
@@ -244,17 +354,20 @@ export default function RegisterPage() {
           </div>
         </div>
 
-        <div className="rounded-3xl border-2 border-star-amber bg-[#FFFBEB] p-5 text-center">
+        <div className="rounded-3xl border-2 border-star-amber bg-[#FFFBEB] p-6 text-center">
+          <p className="text-sm font-semibold text-[#78350F]">
+            Muốn trải nghiệm ngay không cần tạo tài khoản?
+          </p>
           <button
             type="button"
             onClick={() => {
               seedSampleMinhAnProfile();
               router.push("/parent/dashboard");
             }}
-            className="inline-flex min-h-12 items-center gap-2 rounded-2xl bg-calm-teal px-6 py-2.5 text-sm font-bold text-white hover:bg-[#0F766E]"
+            className="mt-3 inline-flex min-h-12 items-center gap-2 rounded-2xl bg-calm-teal px-6 py-2.5 text-sm font-bold text-white hover:bg-[#0F766E]"
           >
             <Sparkles className="h-4 w-4" />
-            <span>Trải nghiệm Mẫu Ngay không cần đăng ký</span>
+            <span>Vào thẳng Chế độ Dùng thử (Hồ sơ Bé Minh An)</span>
           </button>
         </div>
       </div>

@@ -1,18 +1,20 @@
 import { GoogleGenAI, type Schema } from "@google/genai";
 
 /**
- * Tháng 12/2026: Google AI Studio đã nâng cấp các khóa API mới từ `gemini-2.5-flash` lên `gemini-3.5-flash-lite`.
- * Hệ thống ưu tiên gọi `gemini-3.5-flash-lite` để phản hồi ngay sau ~2-3 giây, đồng thời giữ chuỗi dự phòng
- * tự động sang `gemini-2.5-flash` cho các khóa cũ để tương thích 100%.
+ * Danh mục model chuẩn xác của Google Gemini API dành cho phản hồi JSON Schema tốc độ cao.
  */
-export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
+export const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
 
 const CANDIDATE_MODELS = [
-  "gemini-3.5-flash-lite",
   "gemini-2.5-flash",
+  "gemini-2.5-flash-lite",
+  "gemini-2.0-flash",
 ] as const;
 
-function withModelTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+function withModelTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number
+): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => {
       const timeoutErr = new Error("GEMINI_TIMEOUT");
@@ -41,8 +43,17 @@ export function isGeminiApiKeyConfigured(): boolean {
   return true;
 }
 
+/**
+ * Khóa Google AI Studio chuẩn cho SDK @google/genai bắt đầu bằng "AIza".
+ */
+export function isLikelyValidGeminiApiKeyFormat(): boolean {
+  if (!isGeminiApiKeyConfigured()) return false;
+  const key = process.env.GEMINI_API_KEY!.trim();
+  return key.startsWith("AIza") && key.length >= 30;
+}
+
 export function getServerGeminiClient(): GoogleGenAI | null {
-  if (!isGeminiApiKeyConfigured()) {
+  if (!isLikelyValidGeminiApiKeyFormat()) {
     return null;
   }
   return new GoogleGenAI({
@@ -66,8 +77,6 @@ export async function generateGeminiStructuredContent(params: {
     ? [customModel, ...CANDIDATE_MODELS.filter((m) => m !== customModel)]
     : [...CANDIDATE_MODELS];
 
-  let lastError: unknown = null;
-
   for (const modelName of modelsToTry) {
     try {
       const response = await withModelTimeout(
@@ -81,7 +90,7 @@ export async function generateGeminiStructuredContent(params: {
             temperature: params.temperature ?? 0.65,
           },
         }),
-        16000
+        14000
       );
 
       const rawText = response.text?.trim();
@@ -89,19 +98,14 @@ export async function generateGeminiStructuredContent(params: {
         return { rawText, usedModel: modelName };
       }
     } catch (err) {
-      lastError = err;
       const status = (err as { status?: number })?.status;
-      // Nếu lỗi 404 (model ngừng hỗ trợ) hoặc 503/429 (quá tải cục bộ tạm thời trên Google),
-      // tự động chuyển sang model dự phòng kế tiếp trong danh sách trước khi rơi về Offline Fallback
       if (status === 404 || status === 503 || status === 429) {
         continue;
       }
-      throw err;
+      // Lỗi khóa API (400/401/403) -> Trả về null để các Route tự động chuyển mượt sang Offline Fallback
+      return null;
     }
   }
 
-  if (lastError) {
-    throw lastError;
-  }
   return null;
 }

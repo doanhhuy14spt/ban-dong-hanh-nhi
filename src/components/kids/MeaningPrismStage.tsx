@@ -22,7 +22,11 @@ import {
   type PrismAmbientKind,
   type PrismChoice,
 } from "@/data/prismStories";
-import { useKidVoiceover } from "@/hooks/useKidVoiceover";
+import {
+  useKidVoiceover,
+  useSyncedAutoVoice,
+} from "@/hooks/useKidVoiceover";
+import { CALM_AUDIO_PAUSE_EVENT } from "@/lib/speech/tts";
 import {
   createPrismScanFoley,
   playBubblePop,
@@ -82,7 +86,7 @@ function SceneMedia({
     setFailed(false);
   }, [src]);
 
-  if (failed) {
+  if (!src || failed) {
     return <PrismFallbackArtwork kind={kind} layer={layer} alt={alt} />;
   }
 
@@ -172,7 +176,7 @@ function PrismFallbackArtwork({
 
 export function MeaningPrismStage() {
   const [ageMode, setAgeMode] = useState<AgeMode>("primary");
-  const [autoVoice, setAutoVoice] = useState(true);
+  const [autoVoice, toggleAutoVoice] = useSyncedAutoVoice();
   const [sceneIndex, setSceneIndex] = useState(0);
   const [beat, setBeat] = useState<PrismBeat>("LITERAL_INTRO");
 
@@ -225,12 +229,21 @@ export function MeaningPrismStage() {
     return id;
   }, []);
 
-  // Preload ảnh/video cảnh kế tiếp
+  // Preload ảnh/video cảnh kế tiếp + dừng Foley khi mở Góc Bình Yên
+  useEffect(() => {
+    const onCalmPause = () => {
+      foleyRef.current?.stop();
+      foleyRef.current = null;
+    };
+    window.addEventListener(CALM_AUDIO_PAUSE_EVENT, onCalmPause);
+    return () => window.removeEventListener(CALM_AUDIO_PAUSE_EVENT, onCalmPause);
+  }, []);
+
   useEffect(() => {
     const nextScene = PRISM_STORIES[sceneIndex + 1];
     if (!nextScene || typeof window === "undefined") return;
     [nextScene.literalImage, nextScene.realImage].forEach((src) => {
-      if (!isVideoAsset(src)) {
+      if (src && !isVideoAsset(src)) {
         const img = new window.Image();
         img.src = src;
       }
@@ -552,7 +565,7 @@ export function MeaningPrismStage() {
         autoVoice={autoVoice}
         onAutoVoiceToggle={() => {
           stop();
-          setAutoVoice((v) => !v);
+          toggleAutoVoice();
         }}
       >
         <section className="mx-auto max-w-2xl rounded-[32px] border-2 border-violet-300 border-b-[8px] bg-gradient-to-b from-violet-50 via-white to-amber-50 p-6 text-center shadow-xl sm:p-9">
@@ -621,7 +634,7 @@ export function MeaningPrismStage() {
       autoVoice={autoVoice}
       onAutoVoiceToggle={() => {
         stop();
-        setAutoVoice((v) => !v);
+        toggleAutoVoice();
       }}
     >
       {/* Thanh tiến trình 5 ngôi sao */}
@@ -724,7 +737,7 @@ export function MeaningPrismStage() {
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
-                speak(currentScene.quote, { pitch: 1.08, force: true });
+                speak(currentScene.quote, { pitch: 1.08, userInitiated: true });
               }}
               aria-label="Nghe lại câu nói"
               className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-800 hover:bg-amber-200"
@@ -809,7 +822,7 @@ export function MeaningPrismStage() {
         </p>
         <button
           type="button"
-          onClick={() => speak(mascotText, { pitch: 1.08, force: true })}
+          onClick={() => speak(mascotText, { pitch: 1.08, userInitiated: true })}
           aria-label="Nghe lại lời bạn Cún"
           className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border-2 border-amber-300 border-b-[4px] bg-amber-100 text-amber-800 active:translate-y-[2px]"
         >
@@ -859,7 +872,7 @@ export function MeaningPrismStage() {
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        speak(choice.label, { pitch: 1.12, force: true });
+                        speak(choice.label, { pitch: 1.12, userInitiated: true });
                       }}
                       aria-label={`Nghe thử lựa chọn: ${choice.label}`}
                       className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-300 bg-amber-50 text-amber-700 hover:bg-amber-100"

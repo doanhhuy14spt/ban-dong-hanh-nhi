@@ -1,8 +1,14 @@
 import {
+  isSupabaseNetworkOrConfigError,
+  translateSupabaseAuthError,
+} from "@/lib/supabase/auth-errors";
+import {
+  getAuthRedirectUrl,
   getSupabaseBrowserClient,
   isSupabaseConfigured,
 } from "@/lib/supabase/client";
 import {
+  clearLocalFallbackAccount,
   createUuid,
   loadDemoState,
   resetLocalDemoCache,
@@ -42,35 +48,64 @@ export function ensureValidUuid(existingId?: string): string {
 /**
  * Việt hóa thân thiện các thông báo lỗi tiếng Anh từ Supabase Auth dành cho Chủ sản phẩm và Phụ huynh
  */
-function translateSupabaseAuthError(rawMessage: string): string {
-  const msg = rawMessage.toLowerCase();
-  if (msg.includes("invalid login credentials")) {
-    return "Email hoặc mật khẩu chưa chính xác. Mời bạn kiểm tra lại nhé!";
+export { translateSupabaseAuthError };
+
+interface ServerAuthApiResponse {
+  ok: boolean;
+  needsEmailConfirm?: boolean;
+  canUseLocalFallback?: boolean;
+  error?: string;
+  session?: {
+    access_token: string;
+    refresh_token: string;
+  } | null;
+  profile?: {
+    userId: string;
+    email: string;
+    fullName: string;
+    role: "parent" | "educator";
+    pinCode: string;
+  };
+}
+
+async function callServerAuthRoute(
+  endpoint: "/api/auth/login" | "/api/auth/register",
+  payload: Record<string, unknown>,
+  timeoutMs = 6000
+): Promise<ServerAuthApiResponse> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    const json = (await res.json()) as ServerAuthApiResponse;
+    return json;
+  } catch (err) {
+    const raw = err instanceof Error ? err.message : "Failed to fetch";
+    return {
+      ok: false,
+      canUseLocalFallback: true,
+      error: translateSupabaseAuthError(raw),
+    };
+  } finally {
+    clearTimeout(timer);
   }
-  if (msg.includes("email not confirmed")) {
-    return "Tài khoản này chưa xác nhận Email. Mời bạn mở hộp thư đến (hoặc thư mục Quảng cáo/Spam) và bấm vào liên kết xác nhận từ Supabase trước khi đăng nhập nhé!";
-  }
-  if (msg.includes("user already registered")) {
-    return "Địa chỉ Email này đã được đăng ký trước đó. Mời bạn chuyển sang trang Đăng nhập nhé!";
-  }
-  if (msg.includes("password should be at least")) {
-    return "Mật khẩu cần có tối thiểu 6 ký tự để đảm bảo an toàn.";
-  }
-  if (msg.includes("email rate limit exceeded") || msg.includes("over_email_send_rate_limit")) {
-    return "Hệ thống gửi email xác nhận đang tạm giới hạn số lượt trong ít phút. Bạn có thể đợi một lát hoặc tắt mục 'Confirm email' trong Supabase Authentication -> Providers -> Email để đăng ký vào ngay.";
-  }
-  return rawMessage;
 }
 
 export async function getCloudAuthSession(): Promise<AuthUserSession | null> {
+  const localFallback = loadDemoState().localAccount ?? null;
   const supabase = getSupabaseBrowserClient();
-  if (!supabase) return null;
+  if (!supabase) return localFallback;
 
   try {
     const {
       data: { user },
     } = await supabase.auth.getUser();
-    if (!user) return null;
+    if (!user) return localFallback;
 
     const { data: profileRow } = await supabase
       .from("profiles")
@@ -103,9 +138,10 @@ export async function getCloudAuthSession(): Promise<AuthUserSession | null> {
       fullName,
       role,
       pinCode,
+      isLocalFallback: false,
     };
   } catch {
-    return null;
+    return localFallback;
   }
 }
 
@@ -115,79 +151,225 @@ export async function signUpParentCloud(params: {
   fullName: string;
   role: "parent" | "educator";
   pinCode: string;
-}): Promise<{ ok: boolean; needsEmailConfirm?: boolean; error?: string }> {
-  const supabase = getSupabaseBrowserClient();
-  if (!supabase) {
-    return {
-      ok: false,
-      error:
-        "Chưa kết nối khóa Supabase trong tệp .env.local. Bạn vẫn có thể dùng đầy đủ tính năng ở Chế độ Dùng thử!",
-    };
-  }
-
+}): Promise<{
+  ok: boolean;
+  needsEmailConfirm?: boolean;
+  canUseLocalFallback?: boolean;
+  error?: string;
+}> {
+  const cleanEmail = params.email.trim().toLowerCase();
+  const cleanName = params.fullName.trim() || "Phụ huynh Đồng hành";
   const cleanPin = /^\d{4}$/.test(params.pinCode) ? params.pinCode : "1234";
-  const redirectUrl =
-    typeof window !== "undefined"
-      ? `${window.location.origin}/auth/callback`
-      : undefined;
 
-  const { data, error } = await supabase.auth.signUp({
-    email: params.email.trim(),
-    password: params.password,
-    options: {
-      emailRedirectTo: redirectUrl,
-      data: {
-        full_name: params.fullName.trim() || "Phụ huynh Đồng hành",
-        role: params.role,
-        pin_code: cleanPin,
-      },
-    },
+  // Lưu ngay thông tin người đồng hành để đảm bảo không mất Họ tên, Vai trò & Mã PIN 4 số
+  updateParentSettings({
+    fullName: cleanName,
+    role: params.role,
+    pinCode: cleanPin,
   });
 
-  if (error) {
-    return { ok: false, error: translateSupabaseAuthError(error.message) };
+  const supabase = getSupabaseBrowserClient();
+  const redirectUrl = getAuthRedirectUrl("/auth/callback");
+
+  const fallbackViaServer = async () => {
+    const serverRes = await callServerAuthRoute("/api/auth/register", {
+      email: cleanEmail,
+      password: params.password,
+      fullName: cleanName,
+      role: params.role,
+      pinCode: cleanPin,
+      origin:
+        typeof window !== "undefined" ? window.location.origin : undefined,
+    });
+
+    if (!serverRes.ok) {
+      return {
+        ok: false,
+        canUseLocalFallback: serverRes.canUseLocalFallback ?? true,
+        error:
+          serverRes.error ??
+          translateSupabaseAuthError("Failed to fetch"),
+      };
+    }
+
+    clearLocalFallbackAccount();
+    if (serverRes.session && supabase) {
+      await supabase.auth.setSession(serverRes.session).catch(() => {});
+      await pullCloudDataToLocalCache();
+    }
+
+    return {
+      ok: true,
+      needsEmailConfirm: Boolean(serverRes.needsEmailConfirm),
+    };
+  };
+
+  if (!supabase) {
+    return fallbackViaServer();
   }
 
-  const needsEmailConfirm = Boolean(data.user && !data.session);
-  if (data.session) {
-    await pullCloudDataToLocalCache();
-  }
+  try {
+    const { data, error } = await supabase.auth.signUp({
+      email: cleanEmail,
+      password: params.password,
+      options: {
+        emailRedirectTo: redirectUrl,
+        data: {
+          full_name: cleanName,
+          role: params.role,
+          pin_code: cleanPin,
+        },
+      },
+    });
 
-  return { ok: true, needsEmailConfirm };
+    if (error) {
+      if (isSupabaseNetworkOrConfigError(error.message)) {
+        return fallbackViaServer();
+      }
+      const lower = error.message.toLowerCase();
+      const canFallback =
+        lower.includes("rate limit") || lower.includes("invalid api key");
+      return {
+        ok: false,
+        canUseLocalFallback: canFallback,
+        error: translateSupabaseAuthError(error.message),
+      };
+    }
+
+    if (
+      data.user &&
+      Array.isArray(data.user.identities) &&
+      data.user.identities.length === 0
+    ) {
+      return {
+        ok: false,
+        error: "Email này đã được đăng ký, mời bạn chuyển sang Đăng nhập.",
+      };
+    }
+
+    clearLocalFallbackAccount();
+
+    const needsEmailConfirm = Boolean(data.user && !data.session);
+    if (data.session && data.user) {
+      await supabase.from("profiles").upsert({
+        id: data.user.id,
+        full_name: cleanName,
+        role: params.role,
+        pin_code: cleanPin,
+      });
+      await pullCloudDataToLocalCache();
+    }
+
+    return { ok: true, needsEmailConfirm };
+  } catch (err) {
+    const raw = err instanceof Error ? err.message : "Failed to fetch";
+    if (isSupabaseNetworkOrConfigError(raw)) {
+      return fallbackViaServer();
+    }
+    return {
+      ok: false,
+      canUseLocalFallback: true,
+      error: translateSupabaseAuthError(raw),
+    };
+  }
 }
 
 export async function signInParentCloud(params: {
   email: string;
   password: string;
-}): Promise<{ ok: boolean; error?: string }> {
+}): Promise<{
+  ok: boolean;
+  canUseLocalFallback?: boolean;
+  error?: string;
+}> {
+  const cleanEmail = params.email.trim().toLowerCase();
   const supabase = getSupabaseBrowserClient();
+
+  const fallbackViaServer = async () => {
+    const serverRes = await callServerAuthRoute("/api/auth/login", {
+      email: cleanEmail,
+      password: params.password,
+    });
+
+    if (!serverRes.ok) {
+      return {
+        ok: false,
+        canUseLocalFallback: serverRes.canUseLocalFallback ?? true,
+        error:
+          serverRes.error ??
+          translateSupabaseAuthError("Failed to fetch"),
+      };
+    }
+
+    clearLocalFallbackAccount();
+    if (serverRes.profile) {
+      updateParentSettings({
+        fullName: serverRes.profile.fullName,
+        role: serverRes.profile.role,
+        pinCode: serverRes.profile.pinCode,
+      });
+    }
+    if (serverRes.session && supabase) {
+      await supabase.auth.setSession(serverRes.session).catch(() => {});
+    }
+    await pullCloudDataToLocalCache();
+    return { ok: true };
+  };
+
   if (!supabase) {
+    return fallbackViaServer();
+  }
+
+  try {
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: cleanEmail,
+      password: params.password,
+    });
+
+    if (error) {
+      if (isSupabaseNetworkOrConfigError(error.message)) {
+        return fallbackViaServer();
+      }
+      const lower = error.message.toLowerCase();
+      const canFallback =
+        lower.includes("email not confirmed") ||
+        lower.includes("invalid api key");
+      return {
+        ok: false,
+        canUseLocalFallback: canFallback,
+        error: translateSupabaseAuthError(error.message),
+      };
+    }
+
+    clearLocalFallbackAccount();
+    if (data.user) {
+      await getCloudAuthSession();
+    }
+    await pullCloudDataToLocalCache();
+    return { ok: true };
+  } catch (err) {
+    const raw = err instanceof Error ? err.message : "Failed to fetch";
+    if (isSupabaseNetworkOrConfigError(raw)) {
+      return fallbackViaServer();
+    }
     return {
       ok: false,
-      error:
-        "Chưa cấu hình NEXT_PUBLIC_SUPABASE_URL và NEXT_PUBLIC_SUPABASE_ANON_KEY trong .env.local.",
+      canUseLocalFallback: true,
+      error: translateSupabaseAuthError(raw),
     };
   }
-
-  const { error } = await supabase.auth.signInWithPassword({
-    email: params.email.trim(),
-    password: params.password,
-  });
-
-  if (error) {
-    return { ok: false, error: translateSupabaseAuthError(error.message) };
-  }
-
-  await pullCloudDataToLocalCache();
-  return { ok: true };
 }
 
 export async function signOutParentCloud(): Promise<void> {
   const supabase = getSupabaseBrowserClient();
   if (supabase) {
-    await supabase.auth.signOut();
+    try {
+      await supabase.auth.signOut();
+    } catch {
+      // Bỏ qua lỗi mạng khi đăng xuất
+    }
   }
-  // Nếu bộ nhớ trình duyệt đang giữ dữ liệu của tài khoản đám mây, xóa sạch để bảo vệ quyền riêng tư gia đình
+  clearLocalFallbackAccount();
   if (loadDemoState().cloudOwnerId) {
     resetLocalDemoCache();
   }
@@ -205,10 +387,11 @@ export async function pullCloudDataToLocalCache(): Promise<{
   const supabase = getSupabaseBrowserClient();
   if (!supabase) return { synced: false, childrenCount: 0 };
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return { synced: false, childrenCount: 0 };
+  try {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return { synced: false, childrenCount: 0 };
 
   let local = loadDemoState();
 
@@ -374,13 +557,15 @@ export async function pullCloudDataToLocalCache(): Promise<{
     return { synced: true, childrenCount: local.children.length };
   }
 
-  // Tài khoản Cloud mới và máy chưa có dữ liệu
-  saveDemoState({
-    ...local,
-    cloudOwnerId: user.id,
-  });
+    saveDemoState({
+      ...local,
+      cloudOwnerId: user.id,
+    });
 
-  return { synced: true, childrenCount: 0 };
+    return { synced: true, childrenCount: 0 };
+  } catch {
+    return { synced: false, childrenCount: 0 };
+  }
 }
 
 /**
@@ -401,15 +586,17 @@ export async function pushLocalDataToSupabaseCloud(): Promise<{
     return { ok: false, message: "Không thể khởi tạo kết nối Supabase." };
   }
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) {
-    return {
-      ok: false,
-      message: "Vui lòng đăng nhập tài khoản Phụ huynh trước khi đồng bộ.",
-    };
-  }
+  try {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) {
+      return {
+        ok: false,
+        message:
+          "Bạn đang dùng tài khoản trên thiết bị này. Dữ liệu đã được lưu an toàn trên trình duyệt!",
+      };
+    }
 
   const state = loadDemoState();
 
@@ -630,8 +817,15 @@ export async function pushLocalDataToSupabaseCloud(): Promise<{
     },
   });
 
-  return {
-    ok: true,
-    message: `Đã đồng bộ an toàn ${updatedChildren.length} hồ sơ bé, ${updatedAssessments.length} bài sàng lọc và ${updatedSessions.length} phiên chơi lên Supabase Cloud!`,
-  };
+    return {
+      ok: true,
+      message: `Đã đồng bộ an toàn ${updatedChildren.length} hồ sơ bé, ${updatedAssessments.length} bài sàng lọc và ${updatedSessions.length} phiên chơi lên Supabase Cloud!`,
+    };
+  } catch (err) {
+    const raw = err instanceof Error ? err.message : "Network error";
+    return {
+      ok: false,
+      message: translateSupabaseAuthError(raw),
+    };
+  }
 }

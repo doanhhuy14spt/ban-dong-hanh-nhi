@@ -1,4 +1,5 @@
 import { ALL_NOTES_MAP, type InstrumentId } from "@/data/musicAcademyData";
+import { getSensoryPreferences } from "@/lib/storage";
 
 export type PianoTimbre = "concert_grand" | "warm_upright" | "toy_celesta";
 
@@ -100,6 +101,7 @@ export function playInstrumentNote(
   volumeScale = 1,
   pianoTimbre: PianoTimbre = "concert_grand"
 ): void {
+  if (!getSensoryPreferences().soundEffectsEnabled) return;
   const g = ensureSynthGraph();
   const def = ALL_NOTES_MAP[noteId];
   if (!g || !def) return;
@@ -292,6 +294,7 @@ export function playInstrumentNote(
  * Phách tre / maracas nhẹ nhàng cho Nhịp Đệm Free Play.
  */
 export function playBackingTick(isAccent: boolean): void {
+  if (!getSensoryPreferences().soundEffectsEnabled) return;
   const g = ensureSynthGraph();
   if (!g) return;
   const { ctx, backingGain } = g;

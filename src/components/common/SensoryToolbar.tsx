@@ -11,13 +11,20 @@ import {
   Wind,
 } from "lucide-react";
 import { playGentleSuccessNote } from "@/lib/speech/sound-effects";
-import { speakVietnamese, stopVietnameseSpeech } from "@/lib/speech/tts";
+import {
+  KID_VOICE_STATE_EVENT,
+  speakVietnamese,
+  stopVietnameseSpeech,
+} from "@/lib/speech/tts";
 import {
   STORAGE_CHANGE_EVENT,
   getSensoryPreferences,
   updateSensoryPreferences,
 } from "@/lib/storage";
 import type { SensoryPreferences } from "@/types";
+
+const VOICE_TEST_GREETING =
+  "Xin chào! Giọng đọc Khu Vườn Tinh Tú đã sẵn sàng đồng hành cùng con rồi nhé!";
 
 export function SensoryToolbar() {
   const [prefs, setPrefs] = useState<SensoryPreferences>({
@@ -41,10 +48,21 @@ export function SensoryToolbar() {
       );
     };
 
+    const onVoiceState = (ev: Event) => {
+      const active = Boolean((ev as CustomEvent<boolean>).detail);
+      if (!active) {
+        setTestingVoice(false);
+      }
+    };
+
     sync();
     setMounted(true);
     window.addEventListener(STORAGE_CHANGE_EVENT, sync);
-    return () => window.removeEventListener(STORAGE_CHANGE_EVENT, sync);
+    window.addEventListener(KID_VOICE_STATE_EVENT, onVoiceState);
+    return () => {
+      window.removeEventListener(STORAGE_CHANGE_EVENT, sync);
+      window.removeEventListener(KID_VOICE_STATE_EVENT, onVoiceState);
+    };
   }, []);
 
   const handleToggleAutoRead = () => {
@@ -67,6 +85,8 @@ export function SensoryToolbar() {
     setPrefs(next);
     if (nextVal) {
       playGentleSuccessNote();
+    } else {
+      stopVietnameseSpeech();
     }
   };
 
@@ -82,21 +102,25 @@ export function SensoryToolbar() {
   };
 
   const handleTestVietnameseVoice = () => {
+    if (testingVoice) {
+      stopVietnameseSpeech();
+      setTestingVoice(false);
+      return;
+    }
+
     setTestingVoice(true);
-    speakVietnamese(
-      "Xin chào bé thân yêu! Chào mừng bé đến với Khu Vườn Tinh Tú bình yên và ấm áp!",
-      {
-        force: true,
-        onEnd: () => setTestingVoice(false),
-      }
-    );
+    speakVietnamese(VOICE_TEST_GREETING, {
+      userInitiated: true,
+      onStart: () => setTestingVoice(true),
+      onEnd: () => setTestingVoice(false),
+    });
   };
 
   if (!mounted) {
     return (
       <div className="flex flex-wrap items-center gap-2.5" aria-hidden="true">
-        <div className="h-12 w-36 rounded-2xl bg-white/70" />
-        <div className="h-12 w-36 rounded-2xl bg-white/70" />
+        <div className="h-10 w-28 rounded-full bg-white/70" />
+        <div className="h-10 w-28 rounded-full bg-white/70" />
       </div>
     );
   }
@@ -111,7 +135,7 @@ export function SensoryToolbar() {
         type="button"
         onClick={handleToggleAutoRead}
         aria-pressed={prefs.autoRead}
-        className={`inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition-colors ${
+        className={`inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition-colors ${
           prefs.autoRead
             ? "border-sky-300 bg-sky-50/90 text-sky-800"
             : "border-slate-200 bg-white/80 text-slate-500"
@@ -128,7 +152,7 @@ export function SensoryToolbar() {
       <button
         type="button"
         onClick={handleToggleSpeechRate}
-        className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-slate-200 bg-white/85 px-3 py-1.5 text-xs font-bold text-slate-600 transition-colors hover:border-sky-300"
+        className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-slate-200 bg-white/85 px-3 py-1.5 text-xs font-bold text-slate-600 transition-colors hover:border-sky-300"
         title="Đổi tốc độ đọc giọng tiếng Việt"
       >
         <Gauge className="h-3.5 w-3.5 shrink-0 text-kid-primary" />
@@ -140,24 +164,49 @@ export function SensoryToolbar() {
       <button
         type="button"
         onClick={handleTestVietnameseVoice}
-        disabled={testingVoice}
-        className="hidden min-h-10 items-center gap-1.5 rounded-full border border-teal-200 bg-teal-50/80 px-3 py-1.5 text-xs font-bold text-teal-800 transition-colors hover:bg-teal-100/80 sm:inline-flex"
+        aria-pressed={testingVoice}
+        title="Kiểm tra loa và nghe thử giọng đọc Tiếng Việt"
+        className={`inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition-all ${
+          testingVoice
+            ? "border-amber-400 bg-amber-100 text-amber-950 shadow-2xs"
+            : "border-teal-200 bg-teal-50/85 text-teal-800 hover:bg-teal-100/85"
+        }`}
       >
-        <Play className="h-3.5 w-3.5 shrink-0" />
-        <span>{testingVoice ? "Đang đọc..." : "Thử giọng"}</span>
+        {testingVoice ? (
+          <span
+            aria-hidden="true"
+            className="flex h-3.5 items-center justify-center gap-0.5"
+          >
+            <span className="animate-sound-bar-1 h-2.5 w-0.5 rounded-full bg-amber-700" />
+            <span className="animate-sound-bar-2 h-3.5 w-0.5 rounded-full bg-amber-900" />
+            <span className="animate-sound-bar-3 h-2 w-0.5 rounded-full bg-amber-700" />
+          </span>
+        ) : (
+          <Play className="h-3.5 w-3.5 shrink-0 fill-teal-700 text-teal-700" />
+        )}
+        <span>{testingVoice ? "Đang thử loa..." : "Thử giọng"}</span>
       </button>
 
       <button
         type="button"
         onClick={handleToggleSoundEffects}
         aria-pressed={prefs.soundEffectsEnabled}
-        className={`inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition-colors ${
+        title={
+          prefs.soundEffectsEnabled
+            ? "Bấm để tắt toàn bộ âm thanh"
+            : "Đang tắt âm — chạm để bật tiếng trở lại"
+        }
+        className={`inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition-colors ${
           prefs.soundEffectsEnabled
             ? "border-amber-200 bg-amber-50/90 text-amber-800"
-            : "border-slate-200 bg-white/80 text-slate-500"
+            : "border-amber-300 bg-amber-100/80 text-amber-900"
         }`}
       >
-        <Music className="h-3.5 w-3.5 shrink-0" />
+        {prefs.soundEffectsEnabled ? (
+          <Music className="h-3.5 w-3.5 shrink-0" />
+        ) : (
+          <VolumeX className="h-3.5 w-3.5 shrink-0 text-amber-700" />
+        )}
         <span>{prefs.soundEffectsEnabled ? "Âm êm" : "Tắt âm"}</span>
       </button>
 
@@ -165,7 +214,7 @@ export function SensoryToolbar() {
         type="button"
         onClick={handleToggleReducedMotion}
         aria-pressed={prefs.reducedMotion}
-        className={`inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition-colors ${
+        className={`inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition-colors ${
           prefs.reducedMotion
             ? "border-teal-300 bg-teal-50 text-teal-800"
             : "border-slate-200 bg-white/80 text-slate-500"

@@ -11,7 +11,10 @@ import {
   type HabitWagon,
   type TrainSkyTheme,
 } from "@/data/habitTrainStories";
-import { useKidVoiceover } from "@/hooks/useKidVoiceover";
+import {
+  useKidVoiceover,
+  useSyncedAutoVoice,
+} from "@/hooks/useKidVoiceover";
 import {
   playBubblePop,
   playCelebration,
@@ -72,7 +75,7 @@ function getSkyOverlayClass(theme: TrainSkyTheme): string {
 
 export function HabitTrainStage() {
   const [ageMode, setAgeMode] = useState<AgeMode>("primary");
-  const [autoVoice, setAutoVoice] = useState(true);
+  const [autoVoice, toggleAutoVoice] = useSyncedAutoVoice();
   const [tripIndex, setTripIndex] = useState(0);
 
   const currentTrip: HabitTrainTrip =
@@ -260,7 +263,7 @@ export function HabitTrainStage() {
         autoVoice={autoVoice}
         onAutoVoiceToggle={() => {
           stop();
-          setAutoVoice((v) => !v);
+          toggleAutoVoice();
         }}
       >
         <section className="mx-auto max-w-2xl rounded-[32px] border-2 border-sky-300 border-b-[8px] bg-gradient-to-b from-sky-50 via-white to-amber-50 p-6 text-center shadow-xl sm:p-9">
@@ -330,7 +333,7 @@ export function HabitTrainStage() {
       autoVoice={autoVoice}
       onAutoVoiceToggle={() => {
         stop();
-        setAutoVoice((v) => !v);
+        toggleAutoVoice();
       }}
     >
       {/* Thanh tiến trình 5 chuyến tàu xuyên ngày */}
@@ -575,7 +578,7 @@ export function HabitTrainStage() {
             speak(mascotText, {
               pitch: 1.06,
               rate: currentTrip.voiceRate,
-              force: true,
+              userInitiated: true,
             })
           }
           aria-label="Nghe lại hướng dẫn"
@@ -653,7 +656,7 @@ export function HabitTrainStage() {
                         speak(wagon.label, {
                           pitch: 1.08,
                           rate: currentTrip.voiceRate,
-                          force: true,
+                          userInitiated: true,
                         });
                       }}
                       aria-label={`Nghe tên toa: ${wagon.label}`}

@@ -155,8 +155,8 @@ export const PRISM_STORIES: PrismStoryScene[] = [
     clueToast: "Bạn Tuấn cười hiền hòa nhặt cầu lên chuẩn bị đá lượt mới!",
     voiceoverIntro:
       "Giờ ra chơi đá cầu, bạn Tuấn lỡ đỡ hụt quả cầu rồi gãi đầu cười nói: Chà, cái chân tớ hôm nay ngủ quên mất rồi! Ủa, chiếc giày của bạn ấy đắp chăn ngủ khò khò thật hả? Chiếu lăng kính giải mã ngay!",
-    literalImage: "/images/stories/prism/prism-04-foot-literal.jpg",
-    realImage: "/images/stories/prism/prism-04-foot-real.jpg",
+    literalImage: "",
+    realImage: "",
     choices: [
       {
         id: "p4-correct",

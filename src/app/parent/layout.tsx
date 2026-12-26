@@ -15,6 +15,7 @@ import {
   Stars,
   UserRoundPlus,
 } from "lucide-react";
+import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
   STORAGE_CHANGE_EVENT,
   getActiveChild,
@@ -66,17 +67,35 @@ export default function ParentLayout({
       setChildrenList(listChildren());
       setActiveChild(getActiveChild());
     };
-    syncLocal();
-    void getCloudAuthSession().then(async (u) => {
+    const refreshSessionAndCloud = async () => {
+      const u = await getCloudAuthSession();
       setCloudUser(u);
-      if (u) {
+      if (u && !u.isLocalFallback) {
         await pullCloudDataToLocalCache();
         syncLocal();
+      }
+    };
+
+    syncLocal();
+    void refreshSessionAndCloud();
+
+    const supabase = getSupabaseBrowserClient();
+    const authSub = supabase?.auth.onAuthStateChange((_event, session) => {
+      if (session?.user) {
+        void refreshSessionAndCloud();
+      } else {
+        void getCloudAuthSession().then((fallbackUser) => {
+          setCloudUser(fallbackUser);
+          syncLocal();
+        });
       }
     });
 
     window.addEventListener(STORAGE_CHANGE_EVENT, syncLocal);
-    return () => window.removeEventListener(STORAGE_CHANGE_EVENT, syncLocal);
+    return () => {
+      window.removeEventListener(STORAGE_CHANGE_EVENT, syncLocal);
+      authSub?.data.subscription.unsubscribe();
+    };
   }, []);
 
   const handleSelectChild = (e: React.ChangeEvent<HTMLSelectElement>) => {
@@ -92,9 +111,16 @@ export default function ParentLayout({
   };
 
   const handleSignOut = async () => {
+    const wasCloud = Boolean(cloudUser && !cloudUser.isLocalFallback);
     await signOutParentCloud();
     setCloudUser(null);
-    setSyncBanner("Đã đăng xuất khỏi Đám mây — dữ liệu trên trình duyệt vẫn được giữ an toàn.");
+    setChildrenList(listChildren());
+    setActiveChild(getActiveChild());
+    setSyncBanner(
+      wasCloud
+        ? "Đã đăng xuất khỏi Đám mây và làm sạch bộ đệm riêng tư trên trình duyệt."
+        : "Đã đăng xuất khỏi tài khoản trên thiết bị."
+    );
     window.setTimeout(() => setSyncBanner(null), 4000);
   };
 
@@ -118,7 +144,8 @@ export default function ParentLayout({
                 </span>
                 {cloudUser ? (
                   <span className="rounded-full bg-[#CCFBF1] px-3 py-0.5 text-xs font-bold text-[#115E59]">
-                    ☁️ Đám mây: {cloudUser.fullName}
+                    {cloudUser.isLocalFallback ? "💻 Tài khoản máy: " : "☁️ Đám mây: "}
+                    {cloudUser.fullName}
                   </span>
                 ) : (
                   <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-semibold text-[#BAE6FD]">
@@ -155,14 +182,25 @@ export default function ParentLayout({
 
             {cloudUser ? (
               <>
-                <button
-                  type="button"
-                  onClick={handleManualCloudSync}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-2xl bg-white/15 px-3.5 py-2 text-xs font-bold text-white hover:bg-white/25"
-                >
-                  <CloudUpload className="h-4 w-4" />
-                  <span>Đồng bộ Đám mây</span>
-                </button>
+                {cloudUser.isLocalFallback ? (
+                  <Link
+                    href="/login"
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-2xl bg-white/15 px-3.5 py-2 text-xs font-bold text-white hover:bg-white/25"
+                    title="Đăng nhập Đám mây để đồng bộ dữ liệu trên máy lên Supabase"
+                  >
+                    <CloudUpload className="h-4 w-4" />
+                    <span>Kết nối Đám mây</span>
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleManualCloudSync}
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-2xl bg-white/15 px-3.5 py-2 text-xs font-bold text-white hover:bg-white/25"
+                  >
+                    <CloudUpload className="h-4 w-4" />
+                    <span>Đồng bộ Đám mây</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={handleSignOut}

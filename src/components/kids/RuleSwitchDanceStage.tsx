@@ -5,7 +5,10 @@ import { Sparkles, Star, Volume2 } from "lucide-react";
 import { StationShell } from "@/components/kids/StationShell";
 import { Kid3DButton } from "@/components/kids/Kid3DButton";
 import type { AgeMode } from "@/data/ballPassStories";
-import { useKidVoiceover } from "@/hooks/useKidVoiceover";
+import {
+  useKidVoiceover,
+  useSyncedAutoVoice,
+} from "@/hooks/useKidVoiceover";
 import {
   playCelebration,
   playClueFound,
@@ -178,7 +181,7 @@ const RULE_SWITCH_ANNOUNCEMENT =
 export function RuleSwitchDanceStage() {
   const TOTAL_STEPS = 11;
   const [ageMode, setAgeMode] = useState<AgeMode>("primary");
-  const [autoVoice, setAutoVoice] = useState(true);
+  const [autoVoice, toggleAutoVoice] = useSyncedAutoVoice();
   const [child, setChild] = useState<ChildProfile | null>(null);
 
   const [stepIndex, setStepIndex] = useState(0);
@@ -213,7 +216,6 @@ export function RuleSwitchDanceStage() {
       speak("Chào bé! Cùng DJ Gấu xếp đồ vật vào đúng giỏ theo MÀU SẮC nhé!", {
         pitch: 1.08,
         rate: 0.94,
-        force: true,
       });
     }
     return () => stop();
@@ -430,7 +432,7 @@ export function RuleSwitchDanceStage() {
         autoVoice={autoVoice}
         onAutoVoiceToggle={() => {
           stop();
-          setAutoVoice((v) => !v);
+          toggleAutoVoice();
         }}
       >
         <section className="mx-auto max-w-2xl rounded-[32px] border-2 border-violet-300 border-b-[8px] bg-gradient-to-b from-violet-50 via-white to-amber-50 p-6 text-center shadow-xl sm:p-9">
@@ -506,7 +508,7 @@ export function RuleSwitchDanceStage() {
       autoVoice={autoVoice}
       onAutoVoiceToggle={() => {
         stop();
-        setAutoVoice((v) => !v);
+        toggleAutoVoice();
       }}
     >
       {/* Thanh tiến trình 11 bước */}
@@ -750,7 +752,7 @@ export function RuleSwitchDanceStage() {
           </p>
           <button
             type="button"
-            onClick={() => speak(mascotText, { pitch: 1.08, force: true })}
+            onClick={() => speak(mascotText, { pitch: 1.08, userInitiated: true })}
             aria-label="Nghe lại hướng dẫn"
             className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-300 bg-amber-50 text-amber-800"
           >

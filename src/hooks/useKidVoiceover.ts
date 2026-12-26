@@ -1,50 +1,90 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useKidVoiceContext } from "@/contexts/KidVoiceContext";
 import {
-  pickNativeVietnameseVoice,
+  CALM_AUDIO_PAUSE_EVENT,
   speakVietnamese,
   stopVietnameseSpeech,
 } from "@/lib/speech/tts";
-import { getSensoryPreferences } from "@/lib/storage";
+import {
+  STORAGE_CHANGE_EVENT,
+  getSensoryPreferences,
+  updateSensoryPreferences,
+} from "@/lib/storage";
 
 export interface VoiceoverSpeakOptions {
   pitch?: number;
   rate?: number;
+  /** Người dùng/bé chủ động bấm trực tiếp vào nút Loa / Nghe lời dẫn / Nghe thần chú */
+  userInitiated?: boolean;
   force?: boolean;
+  calmMode?: boolean;
+  staticAudioUrl?: string;
   onEnd?: () => void;
 }
 
 /**
- * Hook lồng tiếng chuyên biệt cho Sân khấu Truyện tranh (Web Speech API `vi-VN` + Fallback):
- * - Mặc định `lang = 'vi-VN'`, `rate = 0.92`, `pitch` tùy nhân vật (0.95 – 1.18).
- * - Tự động `cancel()` câu cũ trước khi đọc câu mới, dọn sạch khi unmount và an toàn 100% với SSR.
+ * Hook đồng bộ 2 chiều trạng thái "Tự đọc: Bật / Tắt" giữa Header SensoryToolbar
+ * và thanh điều khiển StationShell của từng chặng trò chơi.
+ */
+export function useSyncedAutoVoice(): [boolean, () => void] {
+  const ctx = useKidVoiceContext();
+  const [fallbackAutoVoice, setFallbackAutoVoice] = useState<boolean>(true);
+
+  useEffect(() => {
+    if (ctx) return;
+    const sync = () => {
+      setFallbackAutoVoice(getSensoryPreferences().autoRead);
+    };
+    sync();
+    window.addEventListener(STORAGE_CHANGE_EVENT, sync);
+    return () => window.removeEventListener(STORAGE_CHANGE_EVENT, sync);
+  }, [ctx]);
+
+  const toggleFallback = useCallback(() => {
+    if (ctx) {
+      ctx.toggleAutoRead();
+      return;
+    }
+    const current = getSensoryPreferences().autoRead;
+    const next = updateSensoryPreferences({ autoRead: !current });
+    setFallbackAutoVoice(next.autoRead);
+    if (!next.autoRead) {
+      stopVietnameseSpeech();
+    }
+  }, [ctx]);
+
+  return [ctx ? ctx.autoRead : fallbackAutoVoice, toggleFallback];
+}
+
+/**
+ * Hook lồng tiếng dùng chung cho cả 10 chặng trong `/kids`:
+ * Kết nối trực tiếp vào Unified Vietnamese Voice Engine (`KidVoiceContext` & `tts.ts`).
  */
 export function useKidVoiceover() {
-  const [isSpeaking, setIsSpeaking] = useState(false);
-  const safetyTimerRef = useRef<number | null>(null);
+  const ctx = useKidVoiceContext();
+  const [localSpeaking, setLocalSpeaking] = useState(false);
   const mountedRef = useRef(true);
 
-  const clearSafetyTimer = () => {
-    if (safetyTimerRef.current !== null && typeof window !== "undefined") {
-      window.clearTimeout(safetyTimerRef.current);
-      safetyTimerRef.current = null;
-    }
-  };
-
   const stop = useCallback(() => {
-    clearSafetyTimer();
     stopVietnameseSpeech();
     if (mountedRef.current) {
-      setIsSpeaking(false);
+      setLocalSpeaking(false);
     }
   }, []);
 
   useEffect(() => {
     mountedRef.current = true;
+    const handleCalmPause = () => {
+      if (mountedRef.current) {
+        setLocalSpeaking(false);
+      }
+    };
+    window.addEventListener(CALM_AUDIO_PAUSE_EVENT, handleCalmPause);
     return () => {
       mountedRef.current = false;
-      clearSafetyTimer();
+      window.removeEventListener(CALM_AUDIO_PAUSE_EVENT, handleCalmPause);
       stopVietnameseSpeech();
     };
   }, []);
@@ -56,72 +96,38 @@ export function useKidVoiceover() {
         return;
       }
 
-      const cleanText = text.trim();
-      if (!cleanText) {
+      const cleanInput = text.trim();
+      if (!cleanInput) {
         options.onEnd?.();
         return;
       }
 
       const prefs = getSensoryPreferences();
-      if (!options.force && !prefs.autoRead) {
+      const isManualTap = Boolean(options.userInitiated);
+
+      if (!isManualTap && !prefs.soundEffectsEnabled) {
         options.onEnd?.();
         return;
       }
 
-      clearSafetyTimer();
-      stopVietnameseSpeech();
-
-      const targetRate =
-        options.rate ?? (prefs.speechRateMode === "slow" ? 0.84 : 0.92);
-      const targetPitch = options.pitch ?? 1.08;
-
-      const nativeVoice = pickNativeVietnameseVoice();
-      if (nativeVoice && "speechSynthesis" in window) {
-        try {
-          window.speechSynthesis.cancel();
-          const utterance = new SpeechSynthesisUtterance(cleanText);
-          utterance.lang = "vi-VN";
-          utterance.voice = nativeVoice;
-          utterance.rate = targetRate;
-          utterance.pitch = targetPitch;
-
-          let finished = false;
-          const finish = () => {
-            if (finished) return;
-            finished = true;
-            clearSafetyTimer();
-            if (mountedRef.current) {
-              setIsSpeaking(false);
-            }
-            options.onEnd?.();
-          };
-
-          utterance.onstart = () => {
-            if (mountedRef.current) setIsSpeaking(true);
-          };
-          utterance.onend = finish;
-          utterance.onerror = finish;
-
-          const safetyMs = Math.max(3000, cleanText.length * 98);
-          safetyTimerRef.current = window.setTimeout(finish, safetyMs);
-
-          setIsSpeaking(true);
-          window.speechSynthesis.speak(utterance);
-          return;
-        } catch {
-          // Chuyển tiếp sang tầng dự phòng tiếng Việt bên dưới
-        }
+      if (!isManualTap && !prefs.autoRead) {
+        options.onEnd?.();
+        return;
       }
 
-      // Fallback an toàn cho thiết bị chưa cài gói giọng vi-VN bản địa
-      setIsSpeaking(true);
-      speakVietnamese(cleanText, {
+      setLocalSpeaking(true);
+      speakVietnamese(cleanInput, {
+        userInitiated: isManualTap,
         force: true,
+        calmMode: options.calmMode,
+        staticAudioUrl: options.staticAudioUrl,
+        rate: options.rate,
+        pitch: options.pitch ?? 1.08,
         onStart: () => {
-          if (mountedRef.current) setIsSpeaking(true);
+          if (mountedRef.current) setLocalSpeaking(true);
         },
         onEnd: () => {
-          if (mountedRef.current) setIsSpeaking(false);
+          if (mountedRef.current) setLocalSpeaking(false);
           options.onEnd?.();
         },
       });
@@ -129,5 +135,9 @@ export function useKidVoiceover() {
     []
   );
 
-  return { isSpeaking, speak, stop };
+  return {
+    isSpeaking: localSpeaking || Boolean(ctx?.isSpeaking),
+    speak,
+    stop,
+  };
 }

@@ -3,7 +3,7 @@
 import { useEffect, useId, useState, type CSSProperties } from "react";
 import { Volume2 } from "lucide-react";
 import {
-  pickNativeVietnameseVoice,
+  CALM_AUDIO_PAUSE_EVENT,
   speakVietnamese,
   stopVietnameseSpeech,
 } from "@/lib/speech/tts";
@@ -27,10 +27,9 @@ export interface ReadAloudButtonProps {
 }
 
 /**
- * Nút Loa Đọc To 3D (`52px x 52px` – Hỗ trợ trẻ 5–6 tuổi chưa đọc thạo chữ):
- * - Sử dụng Web Speech API (`vi-VN`, `rate = 0.92`, `pitch = 1.08`) và tự động hủy giọng cũ khi bấm sang thẻ khác.
- * - Nếu thiết bị chưa cài giọng `vi-VN` bản địa, tự động chuyển mượt sang hệ thống TTS dự phòng tiếng Việt.
- * - Hiển thị màu vàng nắng ấm + sóng âm nhấp nhô khi `isSpeaking === true`, tự động `cancel()` sạch khi unmount.
+ * Nút Loa Đọc To 3D (`54px x 54px` – Hỗ trợ trẻ 5–6 tuổi chưa đọc thạo chữ):
+ * - Sử dụng thống nhất bộ đọc Tiếng Việt 3 tầng (`tts.ts`) để không bao giờ bị câm tiếng trên Chrome Windows.
+ * - Tự động hủy giọng cũ khi bấm sang thẻ khác hoặc khi mở Góc Bình Yên.
  */
 export function ReadAloudButton({
   stationTitle,
@@ -45,10 +44,18 @@ export function ReadAloudButton({
     const handleSync = (activeId: string | null) => {
       setIsSpeaking(activeId === instanceId);
     };
+    const handleCalmPause = () => {
+      if (currentActiveSpeakerId === instanceId) {
+        notifyActiveSpeaker(null);
+      }
+    };
+
     speakerSubscribers.add(handleSync);
+    window.addEventListener(CALM_AUDIO_PAUSE_EVENT, handleCalmPause);
 
     return () => {
       speakerSubscribers.delete(handleSync);
+      window.removeEventListener(CALM_AUDIO_PAUSE_EVENT, handleCalmPause);
       if (currentActiveSpeakerId === instanceId) {
         currentActiveSpeakerId = null;
         stopVietnameseSpeech();
@@ -59,60 +66,21 @@ export function ReadAloudButton({
   const handleToggleSpeak = () => {
     if (typeof window === "undefined") return;
 
-    // Nếu đang đọc chính thẻ này -> Dừng đọc ngay lập tức
     if (currentActiveSpeakerId === instanceId) {
       stopVietnameseSpeech();
       notifyActiveSpeaker(null);
       return;
     }
 
-    // Đang đọc thẻ A mà bấm loa thẻ B -> Hủy ngay giọng cũ trước khi đọc giọng mới
     stopVietnameseSpeech();
     notifyActiveSpeaker(instanceId);
 
     const fullSpeech = `${stationTitle}. ${inviteText}`;
 
-    // Ưu tiên trực tiếp Web Speech API với voice tiếng Việt (rate = 0.92, pitch = 1.08)
-    if ("speechSynthesis" in window) {
-      const viVoice = pickNativeVietnameseVoice();
-      if (viVoice) {
-        try {
-          window.speechSynthesis.cancel();
-          const utterance = new SpeechSynthesisUtterance(fullSpeech);
-          utterance.lang = "vi-VN";
-          utterance.voice = viVoice;
-          utterance.rate = 0.92;
-          utterance.pitch = 1.08;
-
-          const clearIfStillActive = () => {
-            if (currentActiveSpeakerId === instanceId) {
-              notifyActiveSpeaker(null);
-            }
-          };
-
-          const safetyMs = Math.max(3000, fullSpeech.length * 95);
-          const safetyTimer = window.setTimeout(clearIfStillActive, safetyMs);
-
-          utterance.onend = () => {
-            window.clearTimeout(safetyTimer);
-            clearIfStillActive();
-          };
-          utterance.onerror = () => {
-            window.clearTimeout(safetyTimer);
-            clearIfStillActive();
-          };
-
-          window.speechSynthesis.speak(utterance);
-          return;
-        } catch {
-          // Chuyển tiếp an toàn sang speakVietnamese hai tầng bên dưới
-        }
-      }
-    }
-
-    // Fallback an toàn cho thiết bị chưa cài voice vi-VN bản địa
     speakVietnamese(fullSpeech, {
-      force: true,
+      userInitiated: true,
+      rate: 0.92,
+      pitch: 1.08,
       onEnd: () => {
         if (currentActiveSpeakerId === instanceId) {
           notifyActiveSpeaker(null);

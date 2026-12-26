@@ -27,6 +27,7 @@ import {
 } from "@/data/screening-questions";
 import { computeBehaviorOverviewMetrics } from "@/lib/scoring/game-metrics";
 import {
+  STORAGE_CHANGE_EVENT,
   createUuid,
   getAiReportByAssessmentId,
   getAssessmentById,
@@ -66,30 +67,39 @@ export function ReportDetailClient({ assessmentId }: ReportDetailClientProps) {
   const [aiStatusNote, setAiStatusNote] = useState<string | null>(null);
 
   useEffect(() => {
-    const found = getAssessmentById(assessmentId);
-    setAssessment(found);
-    if (found) {
-      const matchedChild =
-        listChildren().find((c) => c.id === found.childId) ?? null;
-      setChild(matchedChild);
-      setSessions(listGameSessionsByChild(found.childId));
-      setAiReport(getAiReportByAssessmentId(found.id));
+    const syncReportData = () => {
+      const found = getAssessmentById(assessmentId);
+      setAssessment(found);
+      if (found) {
+        const matchedChild =
+          listChildren().find((c) => c.id === found.childId) ?? null;
+        setChild(matchedChild);
+        setSessions(listGameSessionsByChild(found.childId));
+        setAiReport(getAiReportByAssessmentId(found.id));
 
-      const allChildAssessments = listAssessmentsByChild(found.childId);
-      const currentIdx = allChildAssessments.findIndex(
-        (a) => a.id === found.id
-      );
-      if (currentIdx >= 0 && currentIdx + 1 < allChildAssessments.length) {
-        setPreviousAssessment(allChildAssessments[currentIdx + 1]);
-      }
+        const allChildAssessments = listAssessmentsByChild(found.childId);
+        const currentIdx = allChildAssessments.findIndex(
+          (a) => a.id === found.id
+        );
+        if (currentIdx >= 0 && currentIdx + 1 < allChildAssessments.length) {
+          setPreviousAssessment(allChildAssessments[currentIdx + 1]);
+        } else {
+          setPreviousAssessment(null);
+        }
 
-      const initialLogs: Record<number, string[]> = {};
-      for (let i = 0; i < 5; i++) {
-        initialLogs[i] = getHomePracticeDays(found.id, i);
+        const initialLogs: Record<number, string[]> = {};
+        for (let i = 0; i < 5; i++) {
+          initialLogs[i] = getHomePracticeDays(found.id, i);
+        }
+        setPracticeCounts(initialLogs);
       }
-      setPracticeCounts(initialLogs);
-    }
-    setMounted(true);
+      setMounted(true);
+    };
+
+    syncReportData();
+    window.addEventListener(STORAGE_CHANGE_EVENT, syncReportData);
+    return () =>
+      window.removeEventListener(STORAGE_CHANGE_EVENT, syncReportData);
   }, [assessmentId]);
 
   const handleGenerateAiReport = async () => {

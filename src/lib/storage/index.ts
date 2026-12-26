@@ -15,6 +15,7 @@ export {
   SAMPLE_ASSESSMENT_ID,
   SAMPLE_CHILD_ID,
   STORAGE_CHANGE_EVENT,
+  clearLocalFallbackAccount,
   clearScreeningDraft,
   createUuid,
   ensureActiveChildForPlay,
@@ -37,6 +38,7 @@ export {
   resetLocalDemoCache,
   saveCustomAiStory,
   saveDemoState,
+  saveLocalFallbackAccount,
   saveParentCoachHistoryItem,
   saveScreeningDraft,
   saveVisualPrepJourney,
@@ -54,6 +56,7 @@ export {
   signInParentCloud,
   signOutParentCloud,
   signUpParentCloud,
+  translateSupabaseAuthError,
 } from "./supabase-storage";
 
 let syncDebounceTimer: ReturnType<typeof setTimeout> | null = null;

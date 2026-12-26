@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { SPECIAL_INTEREST_OPTIONS } from "@/data/screening-questions";
 import {
+  STORAGE_CHANGE_EVENT,
   createUuid,
   getActiveChild,
   getParentSettings,
@@ -96,28 +97,39 @@ export default function ChildProfilePage() {
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    const active = getActiveChild();
-    const settings = getParentSettings();
-    setParentRole(settings.role);
-    setPinCode(settings.pinCode || "1234");
+    const syncFromStore = () => {
+      const active = getActiveChild();
+      const settings = getParentSettings();
+      setParentRole(settings.role);
+      setPinCode(settings.pinCode || "1234");
 
-    if (active) {
-      setEditingId(active.id);
-      setNickname(active.nickname);
-      setBirthYear(active.birthYear);
-      setAgeGroup(active.ageGroup);
-      setInterests(
-        active.specialInterests.length > 0
-          ? active.specialInterests
-          : ["dinosaur"]
-      );
-      setSensoryFlags({
-        ...active.sensoryFlags,
-        notes: active.sensoryFlags.notes ?? "",
-      });
-      setLightStars(active.lightStars);
-      setCalmCornerVisits(active.calmCornerVisits);
-    }
+      if (active) {
+        setEditingId((prev) => {
+          // Chỉ tự động đổ dữ liệu từ Cloud/Storage khi chưa mở form thêm bé mới
+          if (prev && prev !== active.id) return active.id;
+          setNickname(active.nickname);
+          setBirthYear(active.birthYear);
+          setAgeGroup(active.ageGroup);
+          setInterests(
+            active.specialInterests.length > 0
+              ? active.specialInterests
+              : ["dinosaur"]
+          );
+          setSensoryFlags({
+            ...active.sensoryFlags,
+            notes: active.sensoryFlags.notes ?? "",
+          });
+          setLightStars(active.lightStars);
+          setCalmCornerVisits(active.calmCornerVisits);
+          return active.id;
+        });
+      }
+    };
+
+    syncFromStore();
+    window.addEventListener(STORAGE_CHANGE_EVENT, syncFromStore);
+    return () =>
+      window.removeEventListener(STORAGE_CHANGE_EVENT, syncFromStore);
   }, []);
 
   const handleStartNewChild = () => {

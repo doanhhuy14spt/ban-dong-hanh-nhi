@@ -12,7 +12,11 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
-import { speakVietnamese, stopVietnameseSpeech } from "@/lib/speech/tts";
+import {
+  emitCalmAudioPause,
+  speakVietnamese,
+  stopVietnameseSpeech,
+} from "@/lib/speech/tts";
 import {
   getSensoryPreferences,
   recordCalmCornerVisit,
@@ -93,6 +97,7 @@ function playSanctuaryPhaseChime(
   noiseOverloadMode: boolean
 ) {
   if (typeof window === "undefined") return;
+  if (!getSensoryPreferences().soundEffectsEnabled) return;
   try {
     const AudioCtx =
       window.AudioContext ||
@@ -200,6 +205,7 @@ export function CalmCornerWidget() {
     if (getSensoryPreferences().voiceGuidedBreathing) {
       speakVietnamese("Hít vào thật êm như ngửi bông hoa thơm...", {
         force: true,
+        calmMode: true,
       });
     }
   }, [isOpen, syncPrefs]);
@@ -222,19 +228,22 @@ export function CalmCornerWidget() {
           if (voiceGuideEnabled) {
             speakVietnamese("Hít vào thật êm như ngửi bông hoa thơm...", {
               force: true,
+              calmMode: true,
             });
           }
         }
         setPhase("inhale");
         setSecondsLeft(4 - tick);
-      } else if (tick < 6) {
+        } else if (tick < 6) {
         if (tick === 4) {
           if (chimeEnabled) {
             playSanctuaryPhaseChime(audioCtxRef, "hold", isOverload);
           }
           if (voiceGuideEnabled) {
-            speakVietnamese("Giữ hơi ấm áp như ôm ánh sao nhỏ...", {
+            // Pha giữ hơi dài 2 giây -> dùng câu dẫn ngắn ~1.2 giây để không bị pha Thở ra cắt ngang chữ
+            speakVietnamese("Giữ hơi thật êm...", {
               force: true,
+              calmMode: true,
             });
           }
         }
@@ -248,6 +257,7 @@ export function CalmCornerWidget() {
           if (voiceGuideEnabled) {
             speakVietnamese("Thở ra thật khẽ như thổi cánh bồ công anh...", {
               force: true,
+              calmMode: true,
             });
           }
         }
@@ -260,7 +270,7 @@ export function CalmCornerWidget() {
   }, [isOpen, chimeEnabled, voiceGuideEnabled, selectedEmotion]);
 
   const handleOpen = () => {
-    stopVietnameseSpeech();
+    emitCalmAudioPause();
     setIsOpen(true);
     recordCalmCornerVisit();
   };
@@ -272,7 +282,7 @@ export function CalmCornerWidget() {
       setNightMistMode(true);
     }
     if (voiceGuideEnabled) {
-      speakVietnamese(opt.helper, { force: true });
+      speakVietnamese(opt.helper, { force: true, calmMode: true });
     }
   };
 
@@ -566,7 +576,7 @@ export function CalmCornerWidget() {
                         onClick={() =>
                           speakVietnamese(
                             activeEmotionOption.helpSpeakText ?? "",
-                            { force: true }
+                            { userInitiated: true, calmMode: true }
                           )
                         }
                         className="inline-flex shrink-0 items-center gap-1.5 rounded-2xl border-2 border-emerald-400 border-b-[4px] bg-emerald-500 px-3.5 py-2 text-xs font-extrabold text-white active:translate-y-[2px]"

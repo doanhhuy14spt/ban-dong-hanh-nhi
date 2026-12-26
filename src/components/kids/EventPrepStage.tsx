@@ -18,7 +18,10 @@ import {
   resolvePresetEventByTopic,
   SENSORY_BACKPACK_TOOLS,
 } from "@/data/eventPrepStories";
-import { useKidVoiceover } from "@/hooks/useKidVoiceover";
+import {
+  useKidVoiceover,
+  useSyncedAutoVoice,
+} from "@/hooks/useKidVoiceover";
 import {
   playCalmHeartbeat,
   playEventPreviewSound,
@@ -63,7 +66,7 @@ const CELEBRATION_STARS = Array.from({ length: 30 }, (_, i) => ({
 
 export function EventPrepStage() {
   const [ageMode, setAgeMode] = useState<AgeMode>("primary");
-  const [autoVoice, setAutoVoice] = useState(true);
+  const [autoVoice, toggleAutoVoice] = useSyncedAutoVoice();
   const [child, setChild] = useState<ChildProfile | null>(null);
 
   // Cá nhân hóa tên bé & bạn đồng hành
@@ -375,7 +378,7 @@ export function EventPrepStage() {
         autoVoice={autoVoice}
         onAutoVoiceToggle={() => {
           stop();
-          setAutoVoice((v) => !v);
+          toggleAutoVoice();
         }}
       >
         <section className="space-y-5 rounded-[30px] border-2 border-teal-200 border-b-[7px] bg-white/95 p-5 shadow-md sm:p-7">
@@ -517,7 +520,7 @@ export function EventPrepStage() {
         autoVoice={autoVoice}
         onAutoVoiceToggle={() => {
           stop();
-          setAutoVoice((v) => !v);
+          toggleAutoVoice();
         }}
         rightSlot={
           <button
@@ -646,7 +649,7 @@ export function EventPrepStage() {
         autoVoice={autoVoice}
         onAutoVoiceToggle={() => {
           stop();
-          setAutoVoice((v) => !v);
+          toggleAutoVoice();
         }}
       >
         <section className="relative overflow-hidden rounded-[32px] border-2 border-teal-200 border-b-[8px] bg-gradient-to-b from-sky-50 via-white to-amber-50 p-6 text-center shadow-xl sm:p-10">
@@ -685,6 +688,20 @@ export function EventPrepStage() {
             <h2 className="mt-5 text-xl font-extrabold text-teal-900 sm:text-2xl">
               “{mantra}”
             </h2>
+            <button
+              type="button"
+              onClick={() =>
+                speak(mantra, {
+                  pitch: 1.06,
+                  rate: 0.88,
+                  userInitiated: true,
+                })
+              }
+              className="mt-2 inline-flex cursor-pointer items-center gap-1.5 rounded-full border-2 border-amber-300 bg-amber-50 px-3.5 py-1.5 text-xs font-extrabold text-amber-900 shadow-2xs hover:bg-amber-100"
+            >
+              <Volume2 className="h-3.5 w-3.5 text-amber-600" />
+              <span>Nghe câu thần chú</span>
+            </button>
             <p className="mt-2 text-base font-bold text-slate-700">
               {breathText} {breathCycle > 0 ? `(Nhịp ${breathCycle}/2)` : ""}
             </p>
@@ -718,7 +735,7 @@ export function EventPrepStage() {
         autoVoice={autoVoice}
         onAutoVoiceToggle={() => {
           stop();
-          setAutoVoice((v) => !v);
+          toggleAutoVoice();
         }}
       >
         <section className="relative mx-auto max-w-2xl overflow-hidden rounded-[32px] border-2 border-teal-300 border-b-[8px] bg-gradient-to-b from-teal-50 via-white to-amber-50 p-6 text-center shadow-xl sm:p-9">
@@ -824,7 +841,7 @@ export function EventPrepStage() {
       autoVoice={autoVoice}
       onAutoVoiceToggle={() => {
         stop();
-        setAutoVoice((v) => !v);
+        toggleAutoVoice();
       }}
       rightSlot={
         <button
@@ -963,7 +980,7 @@ export function EventPrepStage() {
           onClick={() =>
             speak(
               `${currentStep.stepTitle}. ${currentStep.childFriendlyText}`,
-              { pitch: 1.06, rate: 0.9, force: true }
+              { pitch: 1.06, rate: 0.9, userInitiated: true }
             )
           }
           aria-label="Nghe lại hướng dẫn trạm này"

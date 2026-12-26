@@ -22,7 +22,9 @@ import {
   type InstrumentId,
   type SongbookEntry,
 } from "@/data/musicAcademyData";
+import { useSyncedAutoVoice } from "@/hooks/useKidVoiceover";
 import { useMusicStationVoice } from "@/hooks/useMusicStationVoice";
+import { CALM_AUDIO_PAUSE_EVENT } from "@/lib/speech/tts";
 import {
   playBackingTick,
   playInstrumentNote,
@@ -54,7 +56,7 @@ const FINALE_BUTTERFLIES = Array.from({ length: 20 }, (_, i) => ({
 
 export function WindChimeOrchestraStage() {
   const [ageMode, setAgeMode] = useState<AgeMode>("primary");
-  const [autoVoice, setAutoVoice] = useState(true);
+  const [autoVoice, toggleAutoVoice] = useSyncedAutoVoice();
   const [mode, setMode] = useState<OrchestraMode>("CHALLENGES");
   const [instrument, setInstrument] = useState<InstrumentId>("trung");
   const [pianoTimbre, setPianoTimbre] = useState<PianoTimbre>("concert_grand");
@@ -246,6 +248,19 @@ export function WindChimeOrchestraStage() {
     showFinale,
     userStepIndex,
   ]);
+
+  // Tạm dừng nhịp đệm và phát mẫu ngay khi mở Góc Bình Yên
+  useEffect(() => {
+    const onCalmPause = () => {
+      clearAllTimers();
+      setIsDemoPlaying(false);
+      setIsReplaying(false);
+      setBackingBpm(0);
+      stop();
+    };
+    window.addEventListener(CALM_AUDIO_PAUSE_EVENT, onCalmPause);
+    return () => window.removeEventListener(CALM_AUDIO_PAUSE_EVENT, onCalmPause);
+  }, [clearAllTimers, stop]);
 
   // Backing Beat Loop cho Free Play
   useEffect(() => {
@@ -448,7 +463,7 @@ export function WindChimeOrchestraStage() {
         autoVoice={autoVoice}
         onAutoVoiceToggle={() => {
           stop();
-          setAutoVoice((v) => !v);
+          toggleAutoVoice();
         }}
       >
         <section className="relative mx-auto max-w-2xl overflow-hidden rounded-[32px] border-2 border-emerald-300 border-b-[8px] bg-gradient-to-b from-emerald-50 via-white to-amber-50 p-6 text-center shadow-xl sm:p-9">
@@ -525,7 +540,7 @@ export function WindChimeOrchestraStage() {
       autoVoice={autoVoice}
       onAutoVoiceToggle={() => {
         stop();
-        setAutoVoice((v) => !v);
+        toggleAutoVoice();
       }}
       rightSlot={
         <button
@@ -848,7 +863,7 @@ export function WindChimeOrchestraStage() {
                 currentQuestion.introLineId,
                 captionText,
                 whisperMode ? "whisper_girl" : "conductor_puppy",
-                { enabled: true }
+                { enabled: true, userInitiated: true }
               )
             }
             aria-label="Nghe lại lời Cún Nhạc Trưởng"

@@ -257,6 +257,7 @@ export interface AuthUserSession {
   fullName: string;
   role: "parent" | "educator";
   pinCode: string;
+  isLocalFallback?: boolean;
 }
 
 export interface ParentInsightAreaForSupport {
@@ -413,6 +414,7 @@ export type HomePracticeLogs = Record<string, string[]>;
 export interface DemoDatabaseState {
   version: number;
   cloudOwnerId?: string | null;
+  localAccount?: AuthUserSession | null;
   parentSettings: ParentSettings;
   sensoryPreferences: SensoryPreferences;
   children: ChildProfile[];

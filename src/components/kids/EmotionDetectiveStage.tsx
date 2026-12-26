@@ -508,7 +508,7 @@ export function EmotionDetectiveStage() {
               type="button"
               onClick={() =>
                 speak(mascotText, {
-                  force: true,
+                  userInitiated: true,
                   pitch:
                     beat === "after_celebrate"
                       ? currentScene.voiceover.characterPitch ?? 1.05
@@ -599,7 +599,7 @@ export function EmotionDetectiveStage() {
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          speak(choice.label, { force: true, pitch: 1.08 });
+                          speak(choice.label, { userInitiated: true, pitch: 1.08 });
                         }}
                         aria-label={`Nghe đọc cảm xúc ${choice.label}`}
                         className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100"
@@ -665,7 +665,7 @@ export function EmotionDetectiveStage() {
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          speak(action.label, { force: true, pitch: 1.08 });
+                          speak(action.label, { userInitiated: true, pitch: 1.08 });
                         }}
                         aria-label={`Nghe đọc hành động ${action.label}`}
                         className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100"

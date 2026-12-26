@@ -5,42 +5,142 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
+  CheckCircle2,
   Cloud,
+  Eye,
+  EyeOff,
   Info,
+  Laptop,
   LogIn,
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
 import { isSupabaseConfigured } from "@/lib/supabase/client";
 import {
+  getParentSettings,
+  saveLocalFallbackAccount,
   seedSampleMinhAnProfile,
   signInParentCloud,
+  translateSupabaseAuthError,
 } from "@/lib/storage";
+
+interface AuthHealthPayload {
+  envConfigured?: boolean;
+  supabaseReachable?: boolean;
+  statusMessage?: string;
+}
 
 export default function LoginPage() {
   const router = useRouter();
-  const [configured, setConfigured] = useState(false);
+  const [configured, setConfigured] = useState(true);
+  const [cloudReachable, setCloudReachable] = useState(true);
+  const [cloudHealthNote, setCloudHealthNote] = useState<string | null>(null);
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+
+  // Thông tin Hồ sơ Lưu trên thiết bị khi sử dụng chế độ dự phòng ngoại tuyến
+  const [localFullName, setLocalFullName] = useState("");
+  const [localRole, setLocalRole] = useState<"parent" | "educator">("parent");
+  const [localPinCode, setLocalPinCode] = useState("1234");
+
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
+  const [showLocalFallbackBtn, setShowLocalFallbackBtn] = useState(false);
 
   useEffect(() => {
-    setConfigured(isSupabaseConfigured());
+    const existingSettings = getParentSettings();
+    if (
+      existingSettings.fullName &&
+      existingSettings.fullName !== "Phụ huynh Đồng hành"
+    ) {
+      setLocalFullName(existingSettings.fullName);
+    }
+    setLocalRole(existingSettings.role ?? "parent");
+    setLocalPinCode(existingSettings.pinCode || "1234");
+
+    const hasClientKeys = isSupabaseConfigured();
+    setConfigured(hasClientKeys);
+    if (!hasClientKeys) {
+      setShowLocalFallbackBtn(true);
+    }
+
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const errParam = params.get("error");
+      const confirmedParam = params.get("confirmed");
+      if (errParam) {
+        setErrorMsg(translateSupabaseAuthError(errParam));
+      } else if (confirmedParam) {
+        setInfoMsg(
+          "Xác nhận Email hoàn tất! Mời bạn nhập Email và Mật khẩu bên dưới để bắt đầu sử dụng."
+        );
+      }
+    }
+
+    // Kiểm tra ngầm trạng thái kết nối thực tế từ Server tới Supabase Auth (/api/health/auth)
+    fetch("/api/health/auth", { cache: "no-store" })
+      .then((r) => r.json() as Promise<AuthHealthPayload>)
+      .then((health) => {
+        if (!health.envConfigured || !health.supabaseReachable) {
+          setCloudReachable(false);
+          setShowLocalFallbackBtn(true);
+          if (health.statusMessage) {
+            setCloudHealthNote(health.statusMessage);
+          }
+        } else {
+          setConfigured(true);
+          setCloudReachable(true);
+          setCloudHealthNote(null);
+        }
+      })
+      .catch(() => {
+        // Bỏ qua nếu kiểm tra nền bị ngắt
+      });
   }, []);
+
+  const handleContinueWithLocalProfile = () => {
+    const derivedName =
+      localFullName.trim() ||
+      (email.includes("@") ? email.split("@")[0] : "") ||
+      "Phụ huynh Đồng hành";
+
+    saveLocalFallbackAccount({
+      email: email.trim() || "phuhuynh@local.app",
+      fullName: derivedName,
+      role: localRole,
+      pinCode: /^\d{4}$/.test(localPinCode) ? localPinCode : "1234",
+    });
+    router.push("/parent/dashboard");
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    setInfoMsg(null);
     setLoading(true);
-    const res = await signInParentCloud({ email, password });
-    setLoading(false);
 
-    if (!res.ok) {
-      setErrorMsg(res.error ?? "Đăng nhập chưa thành công, mời bạn kiểm tra lại email và mật khẩu.");
-      return;
+    try {
+      const res = await signInParentCloud({ email, password });
+      if (!res.ok) {
+        setErrorMsg(
+          res.error ?? "Email hoặc mật khẩu chưa chính xác. Mời bạn kiểm tra lại."
+        );
+        if (res.canUseLocalFallback) {
+          setShowLocalFallbackBtn(true);
+        }
+        return;
+      }
+      router.push("/parent/dashboard");
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : "Failed to fetch";
+      setErrorMsg(translateSupabaseAuthError(raw));
+      setShowLocalFallbackBtn(true);
+    } finally {
+      setLoading(false);
     }
-    router.push("/parent/dashboard");
   };
 
   const handleDemoQuickStart = () => {
@@ -69,35 +169,104 @@ export default function LoginPage() {
                 Đăng Nhập Phụ Huynh & Giáo Viên
               </h1>
               <p className="text-sm text-[#475569]">
-                Đồng bộ an toàn hồ sơ của bé trên nền tảng Đám mây bảo mật
+                Đồng bộ an toàn hồ sơ của bé trên Đám mây & Thiết bị
               </p>
             </div>
           </div>
 
-          {!configured && (
-            <div className="mt-5 rounded-2xl border border-[#BAE6FD] bg-[#F0F9FF] p-4 text-sm leading-relaxed text-slate-ink">
+          {(!configured || !cloudReachable) && !errorMsg && (
+            <div className="mt-5 space-y-3 rounded-2xl border border-[#BAE6FD] bg-[#F0F9FF] p-4 text-sm leading-relaxed text-slate-ink">
               <div className="flex items-start gap-2.5">
                 <Info className="mt-0.5 h-5 w-5 shrink-0 text-kid-primary" />
                 <div>
                   <p className="font-bold text-parent-navy">
-                    Hướng dẫn kích hoạt Đám mây Supabase:
+                    Thông báo trạng thái Đám mây Supabase:
                   </p>
                   <p className="mt-1 text-[#475569]">
-                    Hiện tại tệp <code>.env.local</code> chưa điền khóa{" "}
-                    <code>NEXT_PUBLIC_SUPABASE_URL</code> và{" "}
-                    <code>NEXT_PUBLIC_SUPABASE_ANON_KEY</code>. Bạn có thể dán 2
-                    khóa này sau khi tạo dự án trên <strong>supabase.com</strong>,
-                    hoặc bấm nút vàng bên dưới để dùng ngay{" "}
-                    <strong>Chế độ Dùng thử</strong>!
+                    {cloudHealthNote ??
+                      "Đám mây Supabase hiện chưa cấu hình hoặc đang tạm nghỉ. Bạn có thể tiếp tục lưu hồ sơ trực tiếp trên thiết bị này ngay bên dưới!"}
                   </p>
                 </div>
               </div>
+
+              <button
+                type="button"
+                onClick={handleContinueWithLocalProfile}
+                className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-calm-teal px-4 py-2.5 text-xs font-bold text-white shadow-2xs hover:bg-[#0F766E] sm:text-sm"
+              >
+                <Laptop className="h-4 w-4 shrink-0" />
+                <span>
+                  Tiếp tục với Hồ sơ Lưu trên thiết bị này (Tự đồng bộ khi Đám mây mở lại)
+                </span>
+              </button>
+            </div>
+          )}
+
+          {infoMsg && (
+            <div className="mt-5 flex items-start gap-2.5 rounded-2xl border border-[#5EEAD4] bg-[#F0FDFA] p-4 text-sm font-semibold text-[#115E59]">
+              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-calm-teal" />
+              <span>{infoMsg}</span>
             </div>
           )}
 
           {errorMsg && (
-            <div className="mt-5 rounded-2xl border border-[#FCD34D] bg-[#FFFBEB] p-4 text-sm font-semibold text-[#92400E]">
-              {errorMsg}
+            <div className="mt-5 space-y-3.5 rounded-2xl border border-[#FCD34D] bg-[#FFFBEB] p-4 text-sm font-semibold text-[#92400E]">
+              <p>{errorMsg}</p>
+
+              {showLocalFallbackBtn && (
+                <div className="space-y-3 rounded-xl border border-[#FDE68A] bg-white/90 p-3.5 text-slate-ink">
+                  <p className="text-xs font-bold text-parent-navy">
+                    Tùy chọn Hồ sơ Lưu trên thiết bị này (đầy đủ tính năng Cổng Phụ huynh):
+                  </p>
+
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                    <input
+                      type="text"
+                      value={localFullName}
+                      onChange={(e) => setLocalFullName(e.target.value)}
+                      placeholder="Họ tên của bạn"
+                      aria-label="Họ tên Phụ huynh hoặc Giáo viên"
+                      className="h-10 rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] px-3 text-xs font-medium text-slate-ink focus:border-parent-navy focus:outline-none sm:col-span-1"
+                    />
+                    <select
+                      value={localRole}
+                      onChange={(e) =>
+                        setLocalRole(
+                          e.target.value === "educator" ? "educator" : "parent"
+                        )
+                      }
+                      aria-label="Vai trò sử dụng"
+                      className="h-10 rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] px-2.5 text-xs font-bold text-parent-navy focus:border-parent-navy focus:outline-none"
+                    >
+                      <option value="parent">Vai trò: Phụ huynh</option>
+                      <option value="educator">Vai trò: Giáo viên</option>
+                    </select>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={4}
+                      value={localPinCode}
+                      onChange={(e) =>
+                        setLocalPinCode(e.target.value.replace(/[^0-9]/g, ""))
+                      }
+                      placeholder="PIN 4 số"
+                      aria-label="Mã khóa 4 số Cổng Phụ huynh"
+                      className="h-10 rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] px-3 text-center text-xs font-bold tracking-widest text-parent-navy focus:border-parent-navy focus:outline-none"
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleContinueWithLocalProfile}
+                    className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-calm-teal px-4 py-2.5 text-xs font-bold text-white shadow-2xs hover:bg-[#0F766E] sm:text-sm"
+                  >
+                    <Laptop className="h-4 w-4 shrink-0" />
+                    <span>
+                      Tiếp tục với Hồ sơ Lưu trên thiết bị này (Tự đồng bộ khi Đám mây mở lại)
+                    </span>
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -113,6 +282,7 @@ export default function LoginPage() {
                 id="login-email"
                 type="email"
                 required
+                autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="phuhuynh@example.com"
@@ -127,25 +297,42 @@ export default function LoginPage() {
               >
                 Mật khẩu
               </label>
-              <input
-                id="login-password"
-                type="password"
-                required
-                minLength={6}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Nhập mật khẩu (tối thiểu 6 ký tự)"
-                className="mt-1.5 h-12 w-full rounded-2xl border-2 border-[#CBD5E1] bg-[#F8FAFC] px-4 text-base text-slate-ink focus:border-parent-navy focus:bg-white focus:outline-none"
-              />
+              <div className="relative mt-1.5">
+                <input
+                  id="login-password"
+                  type={showPassword ? "text" : "password"}
+                  required
+                  minLength={6}
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Nhập mật khẩu (tối thiểu 6 ký tự)"
+                  className="h-12 w-full rounded-2xl border-2 border-[#CBD5E1] bg-[#F8FAFC] pr-12 pl-4 text-base text-slate-ink focus:border-parent-navy focus:bg-white focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                  className="absolute inset-y-0 right-2 inline-flex items-center justify-center rounded-xl px-2.5 text-slate-500 hover:text-parent-navy"
+                >
+                  {showPassword ? (
+                    <EyeOff className="h-5 w-5" />
+                  ) : (
+                    <Eye className="h-5 w-5" />
+                  )}
+                </button>
+              </div>
             </div>
 
             <button
               type="submit"
-              disabled={loading || !configured}
+              disabled={loading}
               className="inline-flex min-h-14 w-full items-center justify-center gap-2.5 rounded-2xl bg-parent-navy px-6 py-3.5 text-base font-bold text-white transition-colors hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-50"
             >
               <LogIn className="h-5 w-5" />
-              <span>{loading ? "Đang đăng nhập..." : "Đăng nhập Đám mây"}</span>
+              <span>
+                {loading ? "Đang kết nối Đám mây..." : "Đăng nhập Đám mây"}
+              </span>
             </button>
           </form>
 
@@ -161,7 +348,6 @@ export default function LoginPage() {
           </div>
         </div>
 
-        {/* Lối tắt Chế độ Dùng thử Nhanh luôn sẵn sàng */}
         <div className="rounded-3xl border-2 border-star-amber bg-[#FFFBEB] p-6 text-center">
           <p className="text-sm font-semibold text-[#78350F]">
             Muốn trải nghiệm ngay không cần tạo tài khoản?
